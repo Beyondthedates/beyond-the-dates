@@ -58,9 +58,42 @@
             button.className = 'btn';
             button.textContent = 'Get Started';
             button.onclick = function () {
-                show('Device Activation',
-                    'Activation is currently in development.');
-            };
+    show('Device Activation',
+        'Enter the activation code provided with your memorial device.');
+
+    const form = document.createElement('form');
+
+    const label = document.createElement('label');
+    label.htmlFor = 'activation-code';
+    label.textContent = 'Activation Code';
+
+    const input = document.createElement('input');
+    input.id = 'activation-code';
+    input.type = 'password';
+    input.placeholder = 'Enter activation code';
+    input.required = true;
+    input.autocomplete = 'off';
+    input.style.cssText = 'display:block;width:100%;max-width:320px;margin:16px auto;padding:15px;border:1px solid #d7b77b;border-radius:6px;font-size:18px;';
+
+    const submit = document.createElement('button');
+    submit.type = 'submit';
+    submit.className = 'btn';
+    submit.textContent = 'Verify Activation Code';
+
+    const message = document.createElement('p');
+    message.className = 'note';
+    message.setAttribute('role', 'status');
+    message.textContent = 'Development preview. Use test codes only.';
+
+    form.onsubmit = function (event) {
+        event.preventDefault();
+        input.value = '';
+        message.textContent = 'Secure activation verification is not yet enabled. No device has been activated.';
+    };
+
+    form.append(label, input, submit, message);
+    section.appendChild(form);
+};
             section.appendChild(button);
 
             const note = document.createElement('p');
