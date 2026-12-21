@@ -9,7 +9,7 @@
   <title>Free Memorial Preview · Beyond the Dates</title>
   <link rel="preload" as="image" href="./memorial-landscape.jpg">
   <link rel="stylesheet" href="free-preview.css?v=116.1">
-  <script defer src="free-preview.js?v=116.1"></script>
+  <script defer src="free-preview.js?v=116.3.1"></script>
 </head>
 <body>
   <header>
@@ -57,14 +57,14 @@
               <button data-choose="photo">Choose photo</button>
               <button data-remove="photo" class="plain" hidden>Remove photo</button>
             </div>
-            <small>One photo · JPG, PNG or WebP · Up to 10 MB</small>
+            <small>One photo · JPG, PNG, WebP or HEIC/HEIF (if supported by your browser) · Up to 10 MB</small>
             <div id="photo-status" role="status"></div>
           </div>
         </div>
         <label>Life Story<textarea rows="4" maxlength="2000" id="story" autocomplete="off" spellcheck="false" placeholder="What small moment still makes you smile?"></textarea></label>
         <details id="video-section">
           <summary>Video <small>One clip · 60 seconds</small></summary>
-          <p class="hint">Choose a saved MP4, MOV or WebM clip up to 50 MB.</p>
+          <p class="hint">Choose a saved MP4, MOV or WebM clip up to 50 MB and 60 seconds. For best compatibility, use MP4 (H.264).</p>
           <div id="video"></div>
           <div class="controls">
             <button data-choose="video">Choose video</button>
@@ -125,3 +125,4 @@
   <div class="print-only">Beyond the Dates · This temporary preview is unavailable in print.</div>
 </body>
 </html>
+
