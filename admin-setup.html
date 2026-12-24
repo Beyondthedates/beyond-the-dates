@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow,noarchive"><meta name="referrer" content="no-referrer">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha256-9IRvVoEjR0LJfJ1TQnpeM22LZzaljEIeFOMBmZSEwv0='; style-src 'unsafe-inline'; connect-src https://fdzjsesufingwbvbvsxm.supabase.co; img-src data:; form-action 'none'; base-uri 'none'; object-src 'none'">
+<title>Administrator authentication setup | Beyond the Dates</title><style>
+:root{color-scheme:dark;--bg:#171719;--panel:#252426;--gold:#d7b77b;--ink:#f8f4e9;--muted:#c6bdb0;--line:#6b6355}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 system-ui,sans-serif}header{border-bottom:1px solid var(--line);padding:18px max(18px,5vw);font:700 24px Georgia,serif;color:var(--gold)}main{max-width:630px;margin:auto;padding:28px 18px 50px}h1,h2,h3{font-family:Georgia,serif;font-weight:500;line-height:1.2}h1{font-size:clamp(30px,7vw,40px);color:var(--gold);margin:0 0 12px}h2{font-size:25px;margin:0 0 10px}h3{font-size:20px;margin:14px 0 6px}p{margin:0 0 13px;overflow-wrap:anywhere}#app{padding:22px;background:var(--panel);border:1px solid var(--line);border-radius:12px}form{display:grid;gap:12px}label{display:grid;gap:5px}input,select,button{font:inherit;border-radius:7px;min-height:46px;padding:10px 13px}input,select{background:var(--bg);color:var(--ink);border:1px solid #a19784;width:100%;min-width:0}button{background:var(--gold);color:#211b12;border:1px solid var(--gold);font-weight:650;cursor:pointer;margin:6px 0}button.secondary{background:transparent;color:var(--gold);display:block}button:disabled{opacity:.6;cursor:not-allowed}button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid #f8d792;outline-offset:3px}#status:not(:empty){padding:12px;border:1px solid #a47c36;color:#ffe6bb;background:#47361c;border-radius:8px;margin:16px 0}#status:empty{display:none}.muted{color:var(--muted)}.qr{width:min(220px,100%);height:auto;display:block;padding:10px;background:white;border-radius:8px}.key{font-family:monospace;font-size:16px;word-break:break-all;margin-bottom:12px}.success{background:#143e2b;border:1px solid #438b64;padding:14px;color:#d2f7df;border-radius:8px;font-weight:650}@media(max-width:380px){#app{padding:15px}main{padding:20px 12px}}
+</style></head><body><header>Beyond the Dates</header><main><h1>Secure administrator setup</h1><p class="muted">Phase 1 · Identity and two-factor authentication only</p><p role="status" aria-live="polite" id="status"></p><section id="app"><noscript>JavaScript is required for secure authentication.</noscript></section></main>
+<script>(() => {
+'use strict';
+// Authentication setup only. No business operations, order/payment or activation APIs.
+const origin='https://fdzjsesufingwbvbvsxm.supabase.co';
+const projectKey='sb_publishable_WeBM-jCuJYdVwo6QiFzcQw_de11qLfs';
+const app=document.getElementById('app'),status=document.getElementById('status');
+let token=null,busy=false,factorId=null;
+const el=(tag,txt,attrs={})=>{const node=document.createElement(tag);if(txt!=null)node.textContent=txt;for(const [k,v] of Object.entries(attrs))node.setAttribute(k,v);return node;};
+const message=(s='')=>{status.textContent=s;};
+function resetView(){app.replaceChildren();}
+function p(t){return el('p',t);}
+function button(label,handler,secondary=false){const b=el('button',label,{type:'button',class:secondary?'secondary':''});b.addEventListener('click',()=>run(handler));return b;}
+function field(form,label,type,attrs={}){const l=el('label',label);const input=el('input',null,{type,...attrs});l.append(input);form.append(l);return input;}
+function makeForm(label,submit){const f=el('form'),b=el('button',label,{type:'submit'});f.addEventListener('submit',e=>{e.preventDefault();run(submit);});return {f,finish:()=>f.append(b)};}
+async function run(fn){if(busy)return;busy=true;message();const controls=[...app.querySelectorAll('button')];controls.forEach(x=>x.disabled=true);try{await fn();}catch(e){message(e instanceof Error?e.message:'Could not complete the request. Please try again.');}finally{busy=false;controls.forEach(x=>x.disabled=false);}}
+async function request(path,method='GET',body=null,auth=true){
+ if(!path.startsWith('/auth/v1/')&&path!=='/rest/v1/rpc/btd_private_staff_readiness')throw Error('Request not allowed.');
+ const headers={'apikey':projectKey,'Content-Type':'application/json','Accept':'application/json'};
+ if(auth){if(!token)throw Error('Please sign in again.');headers.Authorization='Bearer '+token;}
+ const ac=new AbortController(),timer=setTimeout(()=>ac.abort(),22000);
+ try {
+ const response=await fetch(origin+path,{method,headers,body:body===null?undefined:JSON.stringify(body),cache:'no-store',credentials:'omit',redirect:'error',referrerPolicy:'no-referrer',signal:ac.signal});
+ let result=null;try{result=await response.json();}catch{}
+ if(!response.ok){const e=new Error('The secure service did not accept that request.');e.http=response.status;throw e;}return result;
+ }finally{clearTimeout(timer);}
+}
+function factorPath(id){if(!/^[a-f0-9-]{36}$/i.test(id||''))throw Error('Authenticator could not be identified. Contact support.');return '/auth/v1/factors/'+id;}
+async function readiness(){const r=await request('/rest/v1/rpc/btd_private_staff_readiness','POST',{});return r?.staff===true;}
+async function logOut(){try{if(token)await request('/auth/v1/logout?scope=local','POST');}catch{}finally{token=null;factorId=null;login();}}
+function exitButton(){app.append(button('Sign out',logOut,true));}
+function login(){resetView();app.append(el('h2','Sign in to administrator setup'),p('Use your existing Beyond the Dates account. This page is for authentication setup only. The administrator dashboard, payments and activation remain locked.'));
+ const {f,finish}=makeForm('Sign in',async()=>{
+   let pw=password.value;const value=email.value.trim();password.value='';
+   try{const session=await request('/auth/v1/token?grant_type=password','POST',{email:value,password:pw},false);if(!session?.access_token)throw Error('Sign-in unavailable.');token=session.access_token;}catch{throw Error('Sign-in unsuccessful. Check your Beyond the Dates email and password and try again.');}finally{pw='';}
+   try{if(!(await readiness())){await logOut();message('This account is not authorized for administrator setup.');return;}
+      const user=await request('/auth/v1/user');if(!user?.id||!user.email_confirmed_at)throw Error('Account verification could not be confirmed.');
+      const factors=Array.isArray(user.factors)?user.factors:[];
+      const verified=factors.filter(x=>x.status==='verified'&&x.factor_type==='totp');
+      const pending=factors.filter(x=>x.status!=='verified'&&x.factor_type==='totp');
+      if(verified.length){challengeView(verified);}else if(pending.length){pendingView(pending);}else{enrollView();}
+   }catch{await logOut();message('Administrator access could not be verified. Sign in again or contact support.');}
+ });
+ const email=field(f,'Email address','email',{required:'required',autocomplete:'username',maxlength:'254'}),password=field(f,'Password','password',{required:'required',autocomplete:'current-password',maxlength:'128'});finish();app.append(f);
+}
+function enrollView(){resetView();app.append(el('h2','Set up your authenticator'),p('Use the Passwords app on your iPhone or an authenticator app. If this page is on another device, you can scan the setup QR code. On the same phone, use the setup key instead.'),button('Start authenticator setup',async()=>{
+ if(!await readiness())throw Error('Administrator access could not be verified.');
+ const result=await request('/auth/v1/factors','POST',{factor_type:'totp',friendly_name:'Beyond the Dates administrator',issuer:'Beyond the Dates'});
+ factorPath(result?.id);const totp=result?.totp;
+ if(!totp?.secret||!/^[A-Z2-7=]{16,128}$/i.test(totp.secret))throw Error('Authenticator setup response was incomplete. Contact support before retrying.');
+ factorId=result.id;showSetup(totp);
+ }));exitButton();}
+function showSetup(totp){resetView();app.append(el('h2','Add your verification code'),p('Open your authenticator app and add an account. Scan the code below, or enter the setup key manually. Keep the key private.'));
+ if(typeof totp.qr_code==='string'){
+ const svg=totp.qr_code;
+ let source=null;if(/^\s*<svg[\s>]/i.test(svg))source='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(svg);
+ else if(svg.startsWith('data:image/svg+xml;'))source=svg;
+ if(source)app.append(el('img',null,{src:source,alt:'Authenticator setup QR code',class:'qr'}));
+ }
+ const secret=el('input',null,{type:'text',readonly:'readonly',autocomplete:'off','aria-label':'Private setup key',class:'key',spellcheck:'false'});
+ secret.value=totp.secret;app.append(el('h3','Private setup key'),secret,p('On iPhone: Passwords → open your saved Beyond the Dates login → Set Up Verification Code → Enter Setup Key. Paste or enter the key. Return here and enter the six-digit code.'));
+ verifyForm(()=>factorId);exitButton();
+}
+function pendingView(pending){resetView();app.append(el('h2','Finish an existing setup'),p('An authenticator setup was previously started but not verified. If you saved its setup key in your authenticator app, enter the current six-digit code. If you did not save it, contact support before starting a new setup.'));
+ const selector=selectFactor(pending);verifyForm(selector);exitButton();
+}
+function selectFactor(list){if(list.length===1)return ()=>list[0].id;
+ const label=el('label','Authenticator'),s=el('select');for(const [i,x] of list.entries())s.append(el('option',x.friendly_name||'Authenticator '+(i+1),{value:x.id}));label.append(s);app.append(label);return()=>s.value;}
+function challengeView(factors){resetView();app.append(el('h2','Verify your authenticator'),p('Open your authenticator and enter the current six-digit code.'));const selection=selectFactor(factors);verifyForm(selection);exitButton();}
+function verifyForm(chosen){const {f,finish}=makeForm('Verify six-digit code',async()=>{
+ const code=entry.value.trim();entry.value='';if(!/^\d{6}$/.test(code))throw Error('Enter exactly six digits.');
+ const base=factorPath(chosen());let result;
+ try{const challenge=await request(base+'/challenge','POST',{});if(!challenge?.id)throw Error('Challenge unavailable.');result=await request(base+'/verify','POST',{challenge_id:challenge.id,code});}catch{throw Error('The code could not be verified. Wait for the next six-digit code in your authenticator and try again.');}
+ if(!result?.access_token)throw Error('Verification response was incomplete. Sign out and sign in again.');
+ token=result.access_token;
+ // The provider-signed token must be accepted by the server, and the verified factor re-read.
+ let aal;try{const payload=token.split('.')[1];const normalized=payload.replace(/-/g,'+').replace(/_/g,'/');aal=JSON.parse(atob(normalized.padEnd(Math.ceil(normalized.length/4)*4,'='))).aal;}catch{}
+ const user=await request('/auth/v1/user');
+ const verified=user?.factors?.some(x=>x.id===chosen()&&x.status==='verified'&&x.factor_type==='totp');
+ if(aal!=='aal2'||!verified||!await readiness())throw Error('Verification could not be confirmed. Sign out and sign in again.');
+ factorId=null;resetView();app.append(el('h2','Administrator authentication verified'),p('Phase 1 is complete. Your account and authenticator passed verification. Your launch remains locked; no sale, activation or memorial was created.'),p('Keep your authenticator available for future administrator sign-in. Tell Justin’s ChatGPT conversation that the green verification screen appeared. Do not share your password, setup key or six-digit code.'),el('p','✓ Verified two-factor authentication',{class:'success'}));exitButton();
+ });
+ const entry=field(f,'Authenticator code','text',{required:'required',inputmode:'numeric',pattern:'[0-9]{6}',maxlength:'6',autocomplete:'one-time-code'});finish();app.append(f);}
+if(window.top!==window.self){app.replaceChildren(p('Open this page directly in your browser.'));return;}
+login();
+})();
+</script></body></html>
