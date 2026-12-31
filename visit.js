@@ -3,6 +3,7 @@
   const menu=document.querySelector('.nav-toggle');
   if(!menu) return;
   const nav=document.getElementById('site-nav');
+  const ownerLink=document.createElement('a');ownerLink.href='./activate-gift.html';ownerLink.textContent='Memorial Owner Sign In';nav.append(ownerLink);
   const toggle=state=>menu.setAttribute('aria-expanded',String(state));
   menu.hidden=false;
   toggle(false);
@@ -60,11 +61,13 @@
   if (!main) return;
   const robots = document.createElement('meta');
   robots.name = 'robots'; robots.content = 'noindex,nofollow'; document.head.append(robots);
+  const TRIBUTE_KEY='sb_publishable_WeBM-jCuJYdVwo6QiFzcQw_de11qLfs';
   const endpoint = 'https://fdzjsesufingwbvbvsxm.supabase.co/functions/v1/pilot-memorial-visitor?device=' + encodeURIComponent(device);
   const make = (tag, text, parent) => {const e = document.createElement(tag); if (text != null) e.textContent = text; if(parent) parent.append(e); return e;};
   const formatDate = date => date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? new Date(date+'T12:00:00Z').toLocaleDateString('en-US',{year:'numeric',month:'long',day:'numeric',timeZone:'UTC'}) : '';
   const style = document.createElement('style');
   style.textContent = ".btd-cover{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:clamp(28px,6vw,54px) 18px;margin:0 auto;max-width:960px;min-height:380px;text-align:center;border:4px double #d4ad62;border-radius:13px;box-shadow:0 0 0 1px #72562d,0 18px 48px #0005;background:linear-gradient(0deg,#100d0be6 0%,#100d0b66 55%,#100d0b55 100%),url(./memorial-landscape.jpg) center 47%/cover no-repeat;overflow:hidden}.btd-cover:before{content:\"\";position:absolute;inset:8px;border:1px solid #e2b96b88;border-radius:7px;pointer-events:none}.btd-cover.navy-red{background:radial-gradient(ellipse at 92% 8%,#92253866,transparent 58%),linear-gradient(125deg,#0e1b33 0%,#1c3450 50%,#371a29);border-color:#b9a477;border-bottom:5px solid #a02a40}.btd-cover-copy{min-width:0;color:#fff4dc;text-shadow:0 2px 10px #000}.btd-cover-copy p{color:#fff4dc;margin:.6rem 0}.btd-cover-copy h1{color:#fff0cd;margin:.4rem 0;font-size:clamp(2.1rem,6vw,4.1rem);line-height:1.1;overflow-wrap:anywhere}.btd-cover-copy .btd-kicker{font-size:.81rem;letter-spacing:.19em;text-transform:uppercase;color:#f7dfab}.btd-portrait{position:relative;flex:0 0 auto;width:clamp(152px,26vw,204px);aspect-ratio:1;overflow:hidden;border-radius:50%;border:4px double #e7c67e;box-shadow:0 6px 25px #0009;background:#1a1916}.btd-portrait img{width:100%;height:100%;object-fit:cover;object-position:center;display:block}.btd-portrait.right img{position:absolute;max-width:none;width:270%;height:auto;left:-117%;top:-17%;object-fit:initial}.btd-cover.no-photo{text-align:center}.btd-memory-nav{display:flex;justify-content:center;gap:10px;flex-wrap:wrap;margin:20px auto 0;max-width:960px}.btd-memory-nav a{display:inline-flex;align-items:center;justify-content:center;min-height:48px;flex:1 1 135px;text-decoration:none;color:#f2d69e;background:linear-gradient(#27221b,#12100d);border:1px solid #c5a66c;border-radius:8px;font:600 14px/1.3 Arial;padding:10px}.btd-memory-nav a:hover{background:#3c301e}.btd-memorial-content{max-width:850px;text-align:left;margin:26px auto 0}.btd-memorial-content .btd-memorial-panel{scroll-margin-top:16px;border:1px solid #b5985f;border-radius:12px;background:linear-gradient(135deg,#201c16,#11100e);padding:clamp(18px,4vw,32px);margin:22px 0}.btd-memorial-content h2{margin:0 0 22px;text-align:center;color:#f1ce86}.btd-memorial-content h2:after{content:\"\";display:block;width:min(180px,70%);height:1px;margin:13px auto;background:linear-gradient(90deg,transparent,#d4ad62,transparent)}.btd-memorial-content .btd-gallery{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:14px}@media(max-width:600px){.btd-cover{min-height:355px;gap:12px;padding:30px 14px;background-position:33% center}.btd-portrait{width:166px}.btd-cover-copy h1{font-size:2.2rem}.btd-memory-nav a{flex:1 1 92px;font-size:13px;padding:8px}.btd-memorial-content .btd-gallery{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}}";
+  style.textContent += ".btd-action{font:600 15px/1.3 Arial;display:inline-block;padding:12px 18px;min-height:46px;border:1px solid #c5a66c;border-radius:8px;background:#e0bd78;color:#17130d;cursor:pointer;text-align:center}.btd-action:disabled{opacity:.6;cursor:wait}.btd-tribute-form{display:grid;gap:12px}.btd-tribute-form label{display:grid;gap:6px;color:#f3e3c3}.btd-tribute-form input,.btd-tribute-form textarea{font:16px/1.4 Arial;width:100%;box-sizing:border-box;border:1px solid #b5985f;border-radius:7px;background:#17140f;color:#fff7e8;padding:11px}.btd-tribute-entry{border-bottom:1px solid #b5985f66;padding:14px 0}.btd-owner-link{display:block;margin:18px auto;text-align:center;color:#e0bd78!important;text-decoration:underline}.btd-life-extra[hidden]{display:none!important}";
   document.head.append(style);
   let started = false;
   const observer = new MutationObserver(check);
@@ -93,10 +96,67 @@
       const memoryNav=make('nav',null,section);memoryNav.className='btd-memory-nav';memoryNav.setAttribute('aria-label','Memorial sections');
       const content=make('div',null,section);content.className='btd-memorial-content';
       const block = (title,id,navLabel) => {const a=make('a',navLabel,memoryNav);a.href='#'+id;const s=make('section',null,content);s.className='btd-memorial-panel';s.id=id;make('h2',title,s);return s;};
-      if(d.biography.trim()){const bio = block('Life story','btd-life-story','Life Story'); for(const p of d.biography.split(/\n\s*\n/).filter(Boolean)){const text=make('p',p,bio);text.style.whiteSpace='pre-line';text.style.lineHeight='1.75';}}
+      if(d.biography.trim()){
+        const bio=block('Life story','btd-life-story','Life Story');
+        const paragraphs=d.biography.split(/\n\s*\n/).filter(Boolean);
+        const appendParagraph=(p,parent)=>{const text=make('p',p,parent);text.style.whiteSpace='pre-line';text.style.lineHeight='1.75';};
+        if(paragraphs.length>2){paragraphs.slice(0,2).forEach(p=>appendParagraph(p,bio));const extra=make('div',null,bio);extra.id='btd-life-extra';extra.className='btd-life-extra';extra.hidden=true;paragraphs.slice(2).forEach(p=>appendParagraph(p,extra));const more=make('button','Read More',bio);more.type='button';more.className='btd-action';more.setAttribute('aria-controls',extra.id);more.setAttribute('aria-expanded','false');more.addEventListener('click',()=>{extra.hidden=!extra.hidden;more.textContent=extra.hidden?'Read More':'Read Less';more.setAttribute('aria-expanded',String(!extra.hidden));if(extra.hidden)bio.scrollIntoView({block:'start',behavior:'smooth'});});}
+        else if(d.biography.length>650){const split=d.biography.lastIndexOf(' ',500);const cutoff=split>0?split:500;appendParagraph(d.biography.slice(0,cutoff)+'…',bio);const full=bio.querySelector('p');const more=make('button','Read More',bio);more.type='button';more.className='btd-action';more.setAttribute('aria-expanded','false');more.addEventListener('click',()=>{const expanded=more.getAttribute('aria-expanded')==='true';full.textContent=expanded?d.biography.slice(0,cutoff)+'…':d.biography;more.textContent=expanded?'Read More':'Read Less';more.setAttribute('aria-expanded',String(!expanded));});}
+        else paragraphs.forEach(p=>appendParagraph(p,bio));
+      }
       if(d.timeline.length){const timeline=block('A life remembered','btd-life-timeline','Timeline');for(const t of d.timeline){const item=make('article',null,timeline);item.style.cssText='padding:16px 0 16px 18px;border-left:2px solid #a78b56;'; if(t.event_date)make('small',formatDate(t.event_date),item); make('h3',t.title,item);if(t.details)make('p',t.details,item);}}
       if(d.photos.length){const gallery=block('Photographs & memories','btd-photographs','Photographs');const grid=make('div',null,gallery);grid.className='btd-gallery';for(const [i,p] of d.photos.entries()){if(!p||!uuid.test(p.id))continue;const a=make('a',null,grid);a.href=endpoint+'&photo='+encodeURIComponent(p.id);a.target='_blank';a.rel='noopener noreferrer';const img=make('img',null,a);img.src=a.href;img.alt='Memorial photograph '+(i+1);img.loading='lazy';img.referrerPolicy='no-referrer';img.style.cssText='width:100%;height:190px;border-radius:8px;object-fit:contain;background:#201e19;';}}
-      if(!memoryNav.children.length)memoryNav.hidden=true;
+      async function tributeRpc(name,params){
+        const r=await fetch('https://fdzjsesufingwbvbvsxm.supabase.co/rest/v1/rpc/btd_pilot_'+name,{method:'POST',headers:{apikey:TRIBUTE_KEY,'Content-Type':'application/json'},body:JSON.stringify(params),cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer'});
+        if(!r.ok)throw Error('Unable to complete this request right now. Please try again later.');return r.json();
+      }
+      async function visitorTributes(){
+        const data=await tributeRpc('visitor_tributes',{p_device:device});if(!data)return;
+        function inputField(form,label,tag,max,required=false){
+          const l=make('label',label,form);const x=make(tag,null,l);x.maxLength=max;x.required=required;if(tag==='textarea')x.rows=5;else x.type='text';return x;
+        }
+        function submitForm(panel,kind,title,description,hasMemory){
+          const form=make('form',null,panel);form.className='btd-tribute-form';
+          make('p',description,form);
+          const name=inputField(form,hasMemory?'Your name (optional; public if approved)':'Your name (optional; shared only with the owner)','input',80);
+          const body=hasMemory?inputField(form,'Your memory','textarea',1200,true):null;
+          if(hasMemory)make('p','Please share only memories and information you are comfortable making public. The owner will review your submission before it appears.',form);
+          const btn=make('button',title,form);btn.type='submit';btn.className='btd-action';
+          const message=make('p','',form);message.setAttribute('role','status');
+          let request=crypto.randomUUID(),saving=false;
+          form.addEventListener('submit',async e=>{
+            e.preventDefault();if(saving)return;if(body&&!body.value.trim()){message.textContent='Please write a memory first.';return;}
+            saving=true;btn.disabled=true;message.textContent='Saving…';
+            try{
+              const saved=await tributeRpc('submit_tribute',{p_device:device,p_kind:kind,p_name:name.value.trim(),p_body:body?body.value.trim():'',p_request_id:request});
+              if(saved!==true)throw Error('Could not confirm the tribute.');
+              message.textContent=hasMemory?'Thank you. Your memory has been sent to the memorial owner for approval.':'Your candle has been lit in remembrance.';
+              form.reset();request=crypto.randomUUID();
+              if(!hasMemory){try{const updated=await tributeRpc('visitor_tributes',{p_device:device});if(updated)count.textContent=updated.candle_count+' '+(updated.candle_count===1?'candle lit':'candles lit');}catch{}}
+            }catch{message.textContent='Unable to confirm your tribute. Please try again later.';}
+            finally{saving=false;btn.disabled=false;}
+          });
+        }
+        let count;
+        if(data.candles_enabled){
+          const candle=block('Light a candle','btd-light-candle','Light a Candle');
+          const flame=make('div','🕯️',candle);flame.style.cssText='font-size:3rem;text-align:center;';
+          count=make('p',data.candle_count+' '+(data.candle_count===1?'candle lit':'candles lit'),candle);count.style.textAlign='center';
+          submitForm(candle,'candle','Light a Candle','Honor '+d.name+' by lighting a candle in remembrance.',false);
+        }
+        if(data.memories_enabled){
+          const memories=block('Share a memory','btd-share-memory','Share a Memory');
+          for(const memory of data.memories||[]){
+            const article=make('article',null,memories);article.className='btd-tribute-entry';
+            make('strong',memory.name||'Anonymous',article);const p=make('p',memory.body,article);p.style.whiteSpace='pre-wrap';
+          }
+          submitForm(memories,'memory','Send Memory for Approval','A favorite story, a kind word, or a moment you will always remember.',true);
+        }
+      }
+      visitorTributes().catch(()=>{});
+
+      const owner=make('a','Memorial Owner Sign In / Manage Memorial',section);owner.href='./activate-gift.html';owner.className='btd-owner-link';
+      
       const foot=make('p','Every life is more than the dates.',section);foot.style.cssText='margin:24px 0 0;font-style:italic;';
       for(const p of document.querySelectorAll('footer p'))if(p.textContent.includes('Sample family stories are fictional'))p.hidden=true;
     }).catch(()=>{section.replaceChildren();make('h1','Memorial unavailable',section);make('p','Please try again or contact Beyond the Dates.',section);});

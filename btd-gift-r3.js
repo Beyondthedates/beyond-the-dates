@@ -178,3 +178,37 @@ showMemorial=async function(id){
   if(pub.published)choices.append(button('Make memorial private',()=>run(async mark=>{if(!confirm('Make the visitor memorial private? Your saved memories remain in your account.'))return;const {error}=await client.rpc('btd_pilot_unpublish',{p_memorial_id:id});if(error)throw Error('Unable to make private. Contact support.');if(valid(mark)){await showMemorial(id);say('Memorial is now private.');}}),'secondary'));
  }catch{if(valid(current)&&privacy.isConnected)say('Could not load public memorial controls. Your saved memories are unchanged.');}
 };
+
+
+/* Owner controls for new visitor-generated tributes, separate from private written memories. */
+const priorTributeShow=showMemorial;
+showMemorial=async function(id){
+ const current=epoch;await priorTributeShow(id);if(!valid(current))return;
+ try{
+  const {data,error}=await client.rpc('btd_pilot_owner_tributes',{p_memorial_id:id});
+  if(error||!data||!valid(current))return;
+  const p=panel('Visitor tributes','Manage candles and review memories submitted by visitors. Private family names and private written memories are never included here.');
+  root.insertBefore(p,root.children[1]||null);
+  p.append(el('p',data.candle_count+' candles lit · '+data.pending_count+' memories awaiting approval'));
+  const opt=(text,value)=>{const l=el('label',null,{class:'check'});const b=el('input',null,{type:'checkbox'});b.checked=value;b.disabled=!data.editable;l.append(b,el('span',text));p.append(l);return b;};
+  const candles=opt('Allow visitors to light a candle',data.candles_enabled);
+  const memories=opt('Allow visitors to submit memories for review',data.memories_enabled);
+  if(data.editable)p.append(button('Save visitor settings',()=>run(async mark=>{
+    const {error}=await client.rpc('btd_pilot_tribute_settings_set',{p_memorial_id:id,p_candles:candles.checked,p_memories:memories.checked});
+    if(error)throw Error('Unable to save visitor settings.');if(valid(mark)){await showMemorial(id);say('Visitor settings saved.');}
+  })));
+  if(data.candles?.length){const detail=el('details');detail.append(el('summary','Recent named candles (private to you)'));for(const c of data.candles)detail.append(el('p',c.display_name+' · '+new Date(c.created_at).toLocaleDateString()));p.append(detail);}
+  p.append(el('h3','Visitor memory review'));
+  if(!data.memories?.length)p.append(el('p','No visitor memories have been submitted yet.'));
+  for(const m of data.memories||[]){
+    const row=el('div',null,{class:'row'});row.append(el('strong',m.display_name||'Anonymous'),el('p',m.body),el('p',m.status==='pending'?'Awaiting review':'Published',{class:'muted'}));
+    function moderate(next){return run(async mark=>{
+      if(!confirm(next==='approved'?'Publish this memory and the visitor’s chosen name on the public memorial?':'Hide this memory from the public memorial?'))return;
+      const {error}=await client.rpc('btd_pilot_moderate_tribute',{p_memorial_id:id,p_id:m.id,p_status:next});
+      if(error)throw Error('Unable to update this memory.');if(valid(mark)){await showMemorial(id);say(next==='approved'?'Memory approved and published.':'Memory hidden.');}
+    });}
+    if(data.editable){if(m.status==='pending')row.append(button('Approve and publish',()=>moderate('approved')));row.append(button(m.status==='approved'?'Hide memory':'Decline memory',()=>moderate('hidden'),'secondary'));}
+    p.append(row);
+  }
+ }catch{/* Private editor must continue to work if tribute controls are unavailable. */}
+};
