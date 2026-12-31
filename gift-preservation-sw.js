@@ -6,7 +6,8 @@ self.addEventListener('push',event=>{
  let data={};try{data=event.data?.json()||{};}catch{}
  const title='Beyond the Dates';
  const text=typeof data.body==='string'?data.body.slice(0,180):'Sign in to review your memorial.';
- const tag=data.kind==='memory'?'btd-visitor-memory':data.kind==='candle'?'btd-visitor-candle':'btd-preservation';
+ const kind=['memory','candle','birthday','remembrance','family','contribution','invitation','preservation'].includes(data.kind)?data.kind:'preservation';
+ const tag='btd-'+kind;
  event.waitUntil(self.registration.showNotification(title,{body:text,tag,data:{url:'/activate-gift.html'}}));
 });
 self.addEventListener('notificationclick',event=>{
