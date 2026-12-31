@@ -181,6 +181,7 @@ showMemorial=async function(id){
 
 
 /* Owner controls for new visitor-generated tributes, separate from private written memories. */
+const ownerTributeActivity=new WeakMap();
 const priorTributeShow=showMemorial;
 showMemorial=async function(id){
  const current=epoch;await priorTributeShow(id);if(!valid(current))return;
@@ -188,6 +189,7 @@ showMemorial=async function(id){
   const {data,error}=await client.rpc('btd_pilot_owner_tributes',{p_memorial_id:id});
   if(error||!data||!valid(current))return;
   const p=panel('Visitor tributes','Manage candles and review memories submitted by visitors. Visitor submissions are separate from your saved family tree and private written memories.');
+  ownerTributeActivity.set(p,data);
   root.insertBefore(p,root.children[1]||null);
   p.append(el('p',data.candle_count+' candles lit · '+data.pending_count+' memories awaiting approval'));
   const opt=(text,value)=>{const l=el('label',null,{class:'check'});const b=el('input',null,{type:'checkbox'});b.checked=value;b.disabled=!data.editable;l.append(b,el('span',text));p.append(l);return b;};
@@ -268,6 +270,32 @@ showMemorial=async function(id){
  const pending=tributes?.querySelector('p:nth-of-type(2)');
  if(pending)overview.append(el('p',pending.textContent,{class:'muted'}));
  overview.append(el('p','Saved edits are private until you publish the selected content. Visitors see only the version you approve.',{class:'btd-help-note'}));
+ const notifications=el('section',null,{class:'panel'});
+ notifications.append(el('h2','Notifications'),el('p','Review visitor activity and manage alerts on this device.'));
+ const activity=ownerTributeActivity.get(tributes);
+ const activitySummary=el('div',null,{class:'btd-owner-stats'});
+ if(activity){
+  const count=Number(activity.pending_count)||0;
+  for(const [n,t] of [[Number(activity.candle_count)||0,'Candles lit'],[count,'Memories awaiting review']]){
+   const card=el('div',null,{class:'btd-owner-stat'});card.append(el('strong',String(n)),el('span',t));activitySummary.append(card);
+  }
+  notifications.append(activitySummary);
+  if(!count)notifications.append(el('p','No visitor memories awaiting approval.',{class:'muted'}));
+  if(activity.candles?.length){
+   notifications.append(el('h3','Recent named candles'));
+   for(const c of activity.candles.slice(0,8)){
+    const row=el('div',null,{class:'row'});row.append(el('strong',c.display_name+' lit a candle'),el('p',new Date(c.created_at).toLocaleString(),{class:'muted'}));notifications.append(row);
+   }
+  }
+  if(count){
+   notifications.append(el('h3','Memories awaiting approval'));
+   for(const m of (activity.memories||[]).filter(m=>m.status==='pending').slice(0,8)){
+    const row=el('div',null,{class:'row'});row.append(el('strong',(m.display_name||'Anonymous')+' shared a memory'));notifications.append(row);
+   }
+  }
+ }else notifications.append(el('p','Visitor activity is not available for this memorial yet.',{class:'muted'}));
+ const pushPanel=el('section',null,{class:'panel'});
+ pushPanel.append(el('h2','Phone notifications'),el('p','Checking optional phone notification availability…'),el('p','Preservation reminders can be reviewed from Your memorials.',{class:'muted'}));
  const defs=[
  ['home','⌂','Overview',[overview]],
  ['story','▤','Life Story',[story]],
@@ -275,6 +303,7 @@ showMemorial=async function(id){
  ['family','♧','Family Tree',[family,familyPub]],
  ['media','▧','Photos & Media',[media]],
  ['tributes','✦','Visitor Tributes',[tributes,written]],
+ ['notifications','🔔','Notifications',[notifications,pushPanel]],
  ['publish','◈','Publish & Design',[publication]],
  ['settings','⚙','Settings & Privacy',[privacy]]
  ];
@@ -288,7 +317,7 @@ showMemorial=async function(id){
  for(const [key,icon,label,parts] of defs){
    if(!parts.some(Boolean))continue;
    const group=makeGroup(key,parts);sections.set(key,group);
-   const b=button('',()=>select(key),'secondary');b.type='button';b.setAttribute('aria-pressed','false');b.append(el('span',icon,{class:'btd-nav-icon','aria-hidden':'true'}),el('span',label));nav.append(b);btns.push([key,b]);
+   const b=button('',()=>select(key),'secondary');b.type='button';b.setAttribute('aria-pressed','false');b.append(el('span',icon,{class:'btd-nav-icon','aria-hidden':'true'}),el('span',label));if(key==='notifications'&&Number(activity?.pending_count)>0){b.append(el('span',String(activity.pending_count)+' awaiting review',{class:'btd-notification-badge'}));}nav.append(b);btns.push([key,b]);
    const back=button('Back to dashboard sections',()=>{select('home',false);nav.scrollIntoView({block:'start',behavior:'smooth'});},'secondary btd-nav-back');group.append(back);
  }
  // Preserve important renewal/recovery notices as visible above the tab workspace.
@@ -331,10 +360,10 @@ showMemorial=async function(id){
   }
  }
  if(media){const rows=[...media.querySelectorAll(':scope > .row')];if(rows.length){const wrapper=el('div',null,{class:'btd-photo-grid'});media.append(el('h3','Saved photos, videos and recordings'),wrapper);for(const row of rows)wrapper.append(row);}}
- if(privacy){
-   const notifications=el('section',null,{class:'panel'});notifications.append(el('h2','Notifications'),el('p','New visitor memories and candle counts appear in Visitor Tributes. Checking optional phone notification availability…'),el('p','Preservation reminders can be reviewed from Your memorials, even while optional device delivery is unavailable.',{class:'muted'}));
-   privacy.before(notifications);loadPilotPushControls(id,notifications,current);
- }
+ jump(notifications,'Review visitor tributes','tributes');
+ notifications.append(button('Refresh activity',()=>run(async mark=>{if(valid(mark))await showMemorial(id);}), 'secondary'));
+ jump(privacy,'Manage notifications','notifications');
+ loadPilotPushControls(id,pushPanel,current);
  select(selected,false);
 };
 
@@ -348,7 +377,8 @@ renderAuth=function(mode){const h=document.querySelector('.hero h1');if(h)h.text
 async function loadPilotPushControls(id,p,current){
  try{
   const {data,error}=await client.rpc('btd_pilot_push_owner_status',{p_memorial_id:id});
-  if(error||!data?.available||!valid(current)||!p.isConnected)return;
+  if(!valid(current)||!p.isConnected)return;
+  if(error||!data?.available){p.querySelector('p').textContent='Phone alerts are not available for this memorial yet. You can still review visitor activity above.';return;}
   const info=p.querySelector('p');if(info)info.textContent='Get optional phone alerts when a visitor lights a candle or sends a memory for approval.';
   if(!('serviceWorker' in navigator)||!('PushManager' in window)||!('Notification' in window)){p.append(el('p','This browser does not currently support push notifications. On iPhone, add the site to your Home Screen and open it there.'));return;}
   let registration=await navigator.serviceWorker.getRegistration('/activate-gift.html');
