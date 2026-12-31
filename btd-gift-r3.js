@@ -104,7 +104,7 @@ async function boot(){
  const mark=++epoch;clear();say('Checking gift availability…');
  try{if(!client)throw Error('Unavailable');const gate=await rpc('gift_status');if(!valid(mark))return;if(!gate?.enabled){unavailable();say('');return;}policy=await rpc('policy_bundle');if(!valid(mark))return;if(!['terms','privacy','preservation','liability'].every(k=>typeof policy?.[k]?.body==='string'&&policy[k].body.length>=50&&typeof policy[k].version==='string'))throw Error('Policies unavailable');
  if(recovery){renderRecovery();say('');return;}const {data,error}=await client.auth.getUser();if(!valid(mark))return;if(error||!data?.user){renderAuth();say('');return;}if(!data.user.email_confirmed_at||data.user.is_anonymous){renderAuth();say('Verify your email before continuing.');return;}
- const gifts=await rpc('my_gifts');if(!valid(mark))return;if(!Array.isArray(gifts))throw Error('Account status unavailable');if(gifts.length)renderChoices(gifts);else renderClaim();say('');
+ const gifts=await rpc('my_gifts');if(!valid(mark))return;if(!Array.isArray(gifts))throw Error('Account status unavailable');const sharesResult=await client.rpc('btd_collab_my_access');if(!valid(mark))return;const shares=Array.isArray(sharesResult.data)?sharesResult.data:[];if(gifts.length||shares.length)renderChoices(gifts,shares);else renderClaim();say('');
  }catch{if(valid(mark)){unavailable();say('');}}
 }
 client?.auth.onAuthStateChange((event)=>{if(event==='PASSWORD_RECOVERY'){recovery=true;setTimeout(boot,0);}else if(event==='SIGNED_OUT'){setTimeout(boot,0);}});
@@ -300,11 +300,14 @@ showMemorial=async function(id){
  mediaPublication.append(el('h2','Publish Videos & Voice Recordings'),el('p','Choose exactly which recordings visitors may play. Your other files remain private.'));
  const resting=el('section',null,{class:'panel'});
  resting.append(el('h2','Final Resting Place'),el('p','Add the cemetery and optional location details. You choose whether to share them publicly.'));
+ const access=el('section',null,{class:'panel'});
+ access.append(el('h2','Family & Access'),el('p','Invite trusted relatives to contribute or help manage your memorial. Family tree names alone do not give account access.'));
  const defs=[
  ['home','⌂','Overview',[overview]],
  ['story','▤','Life Story',[story]],
  ['timeline','◷','Timeline',[timeline]],
  ['family','♧','Family Tree',[family,familyPub]],
+ ['access','♙','Family & Access',[access]],
  ['media','▧','Photos & Media',[media,mediaPublication]],
  ['resting','⌖','Final Resting Place',[resting]],
  ['tributes','✦','Visitor Tributes',[tributes,written]],
@@ -370,12 +373,14 @@ showMemorial=async function(id){
  jump(privacy,'Manage notifications','notifications');
  loadPilotPushControls(id,pushPanel,current);
  loadPilotExtraControls(id,mediaPublication,resting,current);
+ loadFamilyAccess(id,access,current);
+ jump(family,'Invite family to help manage the memorial','access');
  select(selected,false);
 };
 
 // Use the same heading on the signed-in list without changing the account or activation workflow.
 const baseChoiceRender=renderChoices;
-renderChoices=function(gifts){baseChoiceRender(gifts);const h=document.querySelector('.hero h1');if(h)h.textContent='Your memorials';}
+renderChoices=function(gifts,shares=[]){baseChoiceRender(gifts);const h=document.querySelector('.hero h1');if(h)h.textContent='Your memorials';renderSharedChoices(shares);}
 const baseAuthRender=renderAuth;
 renderAuth=function(mode){const h=document.querySelector('.hero h1');if(h)h.textContent='Your Gift of Remembrance';return baseAuthRender(mode);}
 
@@ -460,4 +465,115 @@ async function loadPilotExtraControls(id,mediaPanel,restingPanel,current){
    if(valid(mark)){await showMemorial(id);say(visible.checked?'Resting place saved for public display.':'Resting place saved privately.');}
   })));
  }catch{if(valid(current)){mediaPanel.append(el('p','Could not load recording publication settings. Your recordings remain unchanged.'));restingPanel.append(el('p','Could not load resting place settings. Please refresh.'));}}
+}
+
+/* Verified-email invitations and a separate, least-privilege collaborator workspace. */
+const roleTitle=r=>r==='co_manager'?'Co-manager':'Contributor';
+const roleDescription=r=>r==='co_manager'?'Can read and edit saved private stories, family and timeline, view files, and review family submissions. Cannot publish, invite others, change billing or transfer ownership.':'Can submit new photos, videos, voice recordings, written memories, timeline entries and family information for review. Cannot edit existing saved content or see private owner files.';
+async function collabCall(name,args={}){const {data,error}=await client.rpc('btd_collab_'+name,args);if(error)throw Error('Could not complete this family access request. Check the details, permissions, or whether the invitation already exists.');return data;}
+function renderSharedChoices(shares){
+ if(!shares.length)return;
+ const p=panel('Shared memorials & invitations','Only accepted invitations to your verified email give you access.');
+ for(const item of shares){
+  const row=el('div',null,{class:'row'});row.append(el('strong',item.name),el('p',roleTitle(item.role)+(item.state==='pending'?' · Invitation awaiting your response':' · Accepted'),{class:'muted'}),el('p',roleDescription(item.role)));
+  if(item.state==='pending'){
+   row.append(button('Accept invitation',()=>run(async mark=>{if(await collabCall('answer',{p_invite:item.id,p_accept:true})!==true)throw Error('Invitation unavailable.');if(valid(mark))await boot();})));
+   row.append(button('Decline invitation',()=>run(async mark=>{if(!confirm('Decline this memorial invitation?'))return;await collabCall('answer',{p_invite:item.id,p_accept:false});if(valid(mark))await boot();}),'secondary'));
+  }else row.append(button('Open shared memorial',()=>run(()=>showCollaborator(item.memorial_id))));
+  p.append(row);
+ }
+}
+function inviteLinkPanel(p){
+ const url='https://beyondthedates.life/activate-gift.html';
+ const instructions=el('p','Send this sign-in link to the relative you invited. They must create or sign into an account with the exact invited email, verify it, then accept. Invitations expire in 14 days.');
+ const link=el('a','Open invitation sign-in page',{href:url,target:'_blank',rel:'noopener noreferrer'});
+ const copy=button('Copy invitation link',async()=>{try{await navigator.clipboard.writeText(url);say('Link copied. Send it to the invited relative.');}catch{say('Copy the sign-in link: '+url);}},'secondary');
+ p.append(instructions,link,copy);
+}
+async function loadFamilyAccess(id,p,current){
+ try{
+  const d=await collabCall('owner',{p_mid:id});if(!valid(current)||!p.isConnected)return;
+  p.append(el('h3','Invite a family member'));
+  if(d.editable){
+   const {form,submit}=formFor(p,'Create invitation',async mark=>{
+    const r=roles.value;
+    if(!confirm('Invite '+email.value.trim()+' as '+roleTitle(r)+'? '+roleDescription(r)+' They must accept using their verified email.'))return;
+    await collabCall('invite',{p_mid:id,p_email:email.value.trim(),p_role:r});
+    if(valid(mark)){await showMemorial(id);say('Invitation created. Copy the sign-in link and send it to the invited relative.');}
+   });
+   const email=field(form,'Relative’s email address','email',{required:true,maxlength:'254',autocomplete:'off'});
+   const label=el('label','Access role');const roles=el('select');roles.append(el('option','Contributor',{value:'contributor'}),el('option','Co-manager',{value:'co_manager'}));label.append(roles);form.append(label);
+   const help=el('p',roleDescription(roles.value),{class:'btd-help-note'});roles.addEventListener('change',()=>help.textContent=roleDescription(roles.value));form.append(help);submit();
+  }
+  inviteLinkPanel(p);
+  p.append(el('h3','Invitations and access'));
+  if(!d.invites?.length)p.append(el('p','No family invitations yet.',{class:'muted'}));
+  for(const i of d.invites||[]){
+   const row=el('div',null,{class:'row'});row.append(el('strong',i.email),el('p',roleTitle(i.role)+' · '+(i.state==='accepted'?'Active':i.state==='expired'?'Expired':'Awaiting acceptance'),{class:'muted'}));
+   if(d.editable&&i.state!=='expired')row.append(button(i.state==='accepted'?'Remove access':'Cancel invitation',()=>run(async mark=>{if(!confirm('Revoke this invitation or access? They will not be able to open the shared workspace anymore.'))return;await collabCall('revoke',{p_mid:id,p_invite:i.id});if(valid(mark)){await showMemorial(id);say('Access revoked.');}}),'secondary'));
+   p.append(row);
+  }
+  p.append(el('h3','Family submissions awaiting review'));
+  renderCollabSubmissions(p,d.submissions||[],id,d.editable,()=>showMemorial(id),current);
+ }catch{if(valid(current)&&p.isConnected)p.append(el('p','Family access settings could not be loaded. Existing memorial content is unchanged. Please refresh.'));}
+}
+function renderCollabSubmissions(p,items,id,reviewer,refresh,current){
+ const pending=items.filter(x=>x.state==='pending');const older=items.filter(x=>x.state!=='pending');
+ if(!pending.length)p.append(el('p','No family submissions awaiting review.',{class:'muted'}));
+ function rowFor(item){
+  const row=el('div',null,{class:'row'});row.append(el('strong',item.title),el('p',(item.kind==='media'?'Photo or recording':item.kind)+' · '+item.state+(item.author?' · '+item.author:''),{class:'muted'}));
+  if(item.date||item.details)row.append(el('p',[item.date,item.details].filter(Boolean).join(' · ')));
+  if(item.media&&reviewer){const viewer=el('div');renderMediaFiles(viewer,{media:[item.media]},current);row.append(viewer);}
+  if(reviewer&&item.state==='pending'){
+   const decide=approve=>run(async mark=>{
+    if(!confirm(approve?'Approve this contribution into private saved content? The owner must still publish selected changes.':'Decline this contribution? The file or text is retained privately in review history.'))return;
+    await collabCall('review',{p_mid:id,p_id:item.id,p_approve:approve});
+    if(valid(mark)){await refresh();say(approve?'Contribution approved into private saved content.':'Contribution declined.');}
+   });
+   row.append(button('Approve into saved content',()=>decide(true)),button('Decline',()=>decide(false),'secondary'));
+  }return row;
+ }
+ for(const item of pending)p.append(rowFor(item));
+ if(older.length){const details=el('details');details.append(el('summary','Submission history ('+older.length+')'));for(const item of older)details.append(rowFor(item));p.append(details);}
+}
+async function uploadFamilyFile(id,file){
+ if(!file||file.size<1||file.size>50*1048576)throw Error('Choose one file up to 50 MB.');
+ let mime=(file.type||'').toLowerCase();const extensions={jpg:'image/jpeg',jpeg:'image/jpeg',png:'image/png',gif:'image/gif',webp:'image/webp',heic:'image/heic',heif:'image/heif',mov:'video/quicktime',mp4:'video/mp4',webm:'video/webm',m4a:'audio/mp4',wav:'audio/wav',mp3:'audio/mpeg',aac:'audio/aac',ogg:'audio/ogg'};
+ if(mime==='audio/x-m4a')mime='audio/mp4';if(!mime||mime==='application/octet-stream')mime=extensions[file.name.split('.').pop().toLowerCase()]||'';
+ const kind=mime.startsWith('image/')?'photo':mime.startsWith('video/')?'video':mime.startsWith('audio/')?'audio':null;if(!kind)throw Error('Choose a supported photo, video or audio file.');
+ const {data,error}=await client.auth.getSession();if(error||!data.session)throw Error('Sign in again.');
+ say('Submitting file… keep this screen open.');
+ const r=await fetch(API+'/functions/v1/pilot-collab-media',{method:'POST',headers:{authorization:'Bearer '+data.session.access_token,apikey:KEY,'content-type':mime,'x-memorial-id':id,'x-media-kind':kind,'x-file-label':encodeURIComponent(file.name.slice(0,150))},body:file});
+ let json;try{json=await r.json();}catch{throw Error('File submission could not be confirmed. Contact support before retrying.');}
+ if(!r.ok||!json.saved)throw Error(json.error||'File submission could not be confirmed.');
+}
+async function showCollaborator(id){
+ const mark=epoch,d=await collabCall('dashboard',{p_mid:id});if(!valid(mark)||!d)return;
+ clear();addAccount();const h=document.querySelector('.hero h1');if(h)h.textContent='Shared memorial';
+ const header=panel(d.name,roleTitle(d.role));header.append(el('p',roleDescription(d.role)),button('Your memorials',()=>run(boot),'secondary'));
+ const manager=d.role==='co_manager';
+ const add=panel('Submit a contribution','New content remains private until approved and published by the owner.');
+ const sf=formFor(add,'Submit for approval',async m=>{await collabCall('submit',{p_mid:id,p_kind:kind.value,p_title:title.value,p_details:details.value,p_date:kind.value==='timeline'?(date.value||null):null});if(valid(m)){await showCollaborator(id);say('Contribution submitted for review.');}});
+ const kindLabel=el('label','Contribution type');const kind=el('select');for(const [v,t] of [['memory','Written memory'],['timeline','Timeline milestone'],['family','Family tree information']])kind.append(el('option',t,{value:v}));kindLabel.append(kind);sf.form.append(kindLabel);
+ const title=field(sf.form,'Title or name','text',{required:true,maxlength:200});
+ const date=field(sf.form,'Milestone date (optional)','date');date.parentElement.hidden=true;kind.addEventListener('change',()=>date.parentElement.hidden=kind.value!=='timeline');
+ const details=field(sf.form,'Details','textarea',{maxlength:10000,rows:4});sf.submit();
+ const mf=formFor(add,'Submit photo, video or recording',async m=>{await uploadFamilyFile(id,file.files?.[0]);if(valid(m)){await showCollaborator(id);say('File submitted for private review.');}});
+ const file=field(mf.form,'Choose file (up to 50 MB)','file',{required:true,accept:'image/*,video/*,audio/*,.m4a,.heic,.heif,.mov'});mf.submit();
+ const review=panel(manager?'Family submissions':'Your submissions');renderCollabSubmissions(review,d.submissions||[],id,manager,()=>showCollaborator(id),mark);
+ if(manager&&d.story){
+  const story=panel('Edit saved life story','Changes are private until the owner publishes them.');
+  const f=formFor(story,'Save life story',async m=>{await collabCall('save_story',{p_mid:id,p_name:n.value.trim(),p_birth:b.value||null,p_death:death.value||null,p_bio:bio.value});if(valid(m)){await showCollaborator(id);say('Private life story saved.');}});
+  const n=field(f.form,'Full name','text',{required:true,maxlength:200});n.value=d.story.name;
+  const b=field(f.form,'Birth date','date');b.value=d.story.birth||'';const death=field(f.form,'Date of passing','date');death.value=d.story.death||'';const bio=field(f.form,'Biography','textarea',{rows:7,maxlength:50000});bio.value=d.story.bio||'';f.submit();
+  for(const [k,heading] of [['timeline','Life timeline'],['family','Family tree'],['memory','Written memories']]){
+   const section=panel(heading,'Add or edit private saved entries. Only the owner can remove entries and publish changes.');
+   let selected=null;
+   const edit=formFor(section,'Save entry',async m=>{await collabCall('save_entry',{p_mid:id,p_id:selected,p_kind:k,p_title:entryTitle.value,p_details:entryDetails.value,p_date:k==='timeline'?(dt.value||null):null});if(valid(m)){await showCollaborator(id);say('Private entry saved.');}});
+   const entryTitle=field(edit.form,'Title or name','text',{required:true,maxlength:200});let dt;if(k==='timeline')dt=field(edit.form,'Date','date');const entryDetails=field(edit.form,'Details','textarea',{rows:3,maxlength:10000});edit.submit();
+   edit.form.append(button('Cancel editing',()=>{selected=null;edit.form.reset();},'secondary'));
+   for(const e of (d.entries||[]).filter(e=>e.kind===k)){const row=el('div',null,{class:'row'});row.append(el('strong',e.title),el('p',[e.event_date,e.details].filter(Boolean).join(' · ')),button('Edit',()=>{selected=e.id;entryTitle.value=e.title;entryDetails.value=e.details||'';if(dt)dt.value=e.event_date||'';edit.form.scrollIntoView({block:'start',behavior:'smooth'});},'secondary'));section.append(row);}
+  }
+  const media=panel('Saved photos, videos and recordings');renderMediaFiles(media,{media:d.media||[]},mark);
+ }
 }
