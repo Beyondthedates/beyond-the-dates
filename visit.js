@@ -68,6 +68,7 @@
   const style = document.createElement('style');
   style.textContent = ".btd-cover{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:clamp(28px,6vw,54px) 18px;margin:0 auto;max-width:960px;min-height:380px;text-align:center;border:4px double #d4ad62;border-radius:13px;box-shadow:0 0 0 1px #72562d,0 18px 48px #0005;background:linear-gradient(0deg,#100d0be6 0%,#100d0b66 55%,#100d0b55 100%),url(./memorial-landscape.jpg) center 47%/cover no-repeat;overflow:hidden}.btd-cover:before{content:\"\";position:absolute;inset:8px;border:1px solid #e2b96b88;border-radius:7px;pointer-events:none}.btd-cover.navy-red{background:radial-gradient(ellipse at 92% 8%,#92253866,transparent 58%),linear-gradient(125deg,#0e1b33 0%,#1c3450 50%,#371a29);border-color:#b9a477;border-bottom:5px solid #a02a40}.btd-cover-copy{min-width:0;color:#fff4dc;text-shadow:0 2px 10px #000}.btd-cover-copy p{color:#fff4dc;margin:.6rem 0}.btd-cover-copy h1{color:#fff0cd;margin:.4rem 0;font-size:clamp(2.1rem,6vw,4.1rem);line-height:1.1;overflow-wrap:anywhere}.btd-cover-copy .btd-kicker{font-size:.81rem;letter-spacing:.19em;text-transform:uppercase;color:#f7dfab}.btd-portrait{position:relative;flex:0 0 auto;width:clamp(152px,26vw,204px);aspect-ratio:1;overflow:hidden;border-radius:50%;border:4px double #e7c67e;box-shadow:0 6px 25px #0009;background:#1a1916}.btd-portrait img{width:100%;height:100%;object-fit:cover;object-position:center;display:block}.btd-portrait.right img{position:absolute;max-width:none;width:270%;height:auto;left:-117%;top:-17%;object-fit:initial}.btd-cover.no-photo{text-align:center}.btd-memory-nav{display:flex;justify-content:center;gap:10px;flex-wrap:wrap;margin:20px auto 0;max-width:960px}.btd-memory-nav a{display:inline-flex;align-items:center;justify-content:center;min-height:48px;flex:1 1 135px;text-decoration:none;color:#f2d69e;background:linear-gradient(#27221b,#12100d);border:1px solid #c5a66c;border-radius:8px;font:600 14px/1.3 Arial;padding:10px}.btd-memory-nav a:hover{background:#3c301e}.btd-memorial-content{max-width:850px;text-align:left;margin:26px auto 0}.btd-memorial-content .btd-memorial-panel{scroll-margin-top:16px;border:1px solid #b5985f;border-radius:12px;background:linear-gradient(135deg,#201c16,#11100e);padding:clamp(18px,4vw,32px);margin:22px 0}.btd-memorial-content h2{margin:0 0 22px;text-align:center;color:#f1ce86}.btd-memorial-content h2:after{content:\"\";display:block;width:min(180px,70%);height:1px;margin:13px auto;background:linear-gradient(90deg,transparent,#d4ad62,transparent)}.btd-memorial-content .btd-gallery{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:14px}@media(max-width:600px){.btd-cover{min-height:355px;gap:12px;padding:30px 14px;background-position:33% center}.btd-portrait{width:166px}.btd-cover-copy h1{font-size:2.2rem}.btd-memory-nav a{flex:1 1 92px;font-size:13px;padding:8px}.btd-memorial-content .btd-gallery{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}}";
   style.textContent += ".btd-action{font:600 15px/1.3 Arial;display:inline-block;padding:12px 18px;min-height:46px;border:1px solid #c5a66c;border-radius:8px;background:#e0bd78;color:#17130d;cursor:pointer;text-align:center}.btd-action:disabled{opacity:.6;cursor:wait}.btd-tribute-form{display:grid;gap:12px}.btd-tribute-form label{display:grid;gap:6px;color:#f3e3c3}.btd-tribute-form input,.btd-tribute-form textarea{font:16px/1.4 Arial;width:100%;box-sizing:border-box;border:1px solid #b5985f;border-radius:7px;background:#17140f;color:#fff7e8;padding:11px}.btd-tribute-entry{border-bottom:1px solid #b5985f66;padding:14px 0}.btd-owner-link{display:block;margin:18px auto;text-align:center;color:#e0bd78!important;text-decoration:underline}.btd-life-extra[hidden]{display:none!important}";
+  style.textContent += '.btd-memory-nav{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:9px}\n.btd-memory-nav a{flex-direction:column;gap:7px;min-height:72px;text-align:center;border:1px solid #c5a66c;background:linear-gradient(#242017,#100e0c);padding:10px 7px}\n.btd-memory-nav .btd-tab-icon{font-size:24px;line-height:1;color:#e5c585}\n.btd-memorial-content .btd-memorial-panel{box-shadow:inset 0 0 0 2px #100e0a,inset 0 0 0 3px #70552e;background:linear-gradient(135deg,#1c1913,#0e0d0b)}\n.btd-cover .btd-cover-copy h1{font-family:Georgia,serif}\n.btd-hero-actions{display:flex;justify-content:center;gap:9px;flex-wrap:wrap;margin:17px 0 0}\n.btd-hero-actions .btd-action{background:linear-gradient(#88652d,#3e290c 55%,#79501c);color:#fff0cc;border:1px solid #edc77c;text-shadow:0 1px 2px #000;text-decoration:none;font-size:14px;min-height:44px}\n.btd-gallery-view{background:#11100e;color:#f8f2e7;border:1px solid #d7b77b;border-radius:12px;width:min(93vw,760px);max-height:90dvh;overflow:auto;padding:15px;text-align:center}\n.btd-gallery-view::backdrop{background:#000d}\n.btd-gallery-view img{max-width:100%;max-height:65dvh;object-fit:contain;margin:10px auto;display:block}\n.btd-gallery-controls{display:flex;justify-content:center;gap:8px;flex-wrap:wrap}\n.btd-gallery-controls button{min-height:44px}\n.btd-real-candle{position:relative;height:158px;width:100px;margin:12px auto}\n.btd-real-candle .wax{position:absolute;bottom:0;left:24px;width:52px;height:100px;border-radius:9px;background:linear-gradient(90deg,#9b8053,#f7e4b7,#c5a66b);box-shadow:0 8px 16px #0007}\n.btd-real-candle .flame{position:absolute;bottom:100px;left:48px;width:4px;height:13px;background:#413322}\n.btd-real-candle.lit .flame{width:25px;height:43px;left:38px;border-radius:65% 35% 60% 40%;background:radial-gradient(ellipse at bottom,#fff9c7,#ffc04a 55%,#e77c24);box-shadow:0 0 35px 14px #ffb74477;animation:btd-flicker 1.5s infinite alternate}\n@keyframes btd-flicker{to{transform:scale(.9,1.08) rotate(4deg)}}@media(prefers-reduced-motion:reduce){.btd-real-candle.lit .flame{animation:none}}\n.btd-family-group{margin:18px 0;text-align:center}\n.btd-family-group h3{color:#f1ce86;font-size:17px}\n.btd-family-group .btd-family-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:8px}\n.btd-family-person{border:1px solid #9b8050;border-radius:8px;padding:14px 8px;background:linear-gradient(#292219,#1b1813);overflow-wrap:anywhere;text-align:center}\n.btd-family-person p{font-size:14px;margin:5px 0 0;color:#e3d5bc}\n.btd-family-person strong{color:#f1ce86}\n@media(max-width:520px){.btd-memory-nav{grid-template-columns:repeat(2,minmax(0,1fr))}.btd-memory-nav a{min-height:64px;flex-direction:row;font-size:13px;gap:7px;padding:8px 5px}.btd-memory-nav .btd-tab-icon{font-size:21px}.btd-memorial-content .btd-gallery{gap:8px}.btd-hero-actions .btd-action{flex:1 1 128px;font-size:13px}}\n';
   document.head.append(style);
   let started = false;
   const observer = new MutationObserver(check);
@@ -95,7 +96,13 @@
       make('p',[formatDate(d.birth_date),formatDate(d.death_date)].filter(Boolean).join(' – '),copy);
       const memoryNav=make('nav',null,section);memoryNav.className='btd-memory-nav';memoryNav.setAttribute('aria-label','Memorial sections');
       const content=make('div',null,section);content.className='btd-memorial-content';
-      const block = (title,id,navLabel) => {const a=make('a',navLabel,memoryNav);a.href='#'+id;const s=make('section',null,content);s.className='btd-memorial-panel';s.id=id;make('h2',title,s);return s;};
+      const icons={'Life Story':'▤','Timeline':'◷','Photographs':'▧','Family Tree':'♧','Light a Candle':'♨','Share a Memory':'✦'};
+      const block = (title,id,navLabel) => {const a=make('a',null,memoryNav);a.href='#'+id;const icon=make('span',icons[navLabel]||'•',a);icon.className='btd-tab-icon';icon.setAttribute('aria-hidden','true');make('span',navLabel,a);const s=make('section',null,content);s.className='btd-memorial-panel';s.id=id;make('h2',title,s);return s;};
+      const actions=make('div',null,cover);actions.className='btd-hero-actions';
+      const share=make('button','Share Memorial',actions);share.type='button';share.className='btd-action';
+      const shareStatus=make('p','',actions);shareStatus.setAttribute('role','status');
+      const exactLink=location.origin+'/?device='+encodeURIComponent(device);
+      share.addEventListener('click',async()=>{try{if(navigator.share){await navigator.share({title:d.name+' | Beyond the Dates',url:exactLink});}else if(navigator.clipboard){await navigator.clipboard.writeText(exactLink);shareStatus.textContent='Memorial link copied.';}else{shareStatus.textContent=exactLink;}}catch(e){if(e.name!=='AbortError')shareStatus.textContent=exactLink;}});
       if(d.biography.trim()){
         const bio=block('Life story','btd-life-story','Life Story');
         const paragraphs=d.biography.split(/\n\s*\n/).filter(Boolean);
@@ -105,7 +112,23 @@
         else paragraphs.forEach(p=>appendParagraph(p,bio));
       }
       if(d.timeline.length){const timeline=block('A life remembered','btd-life-timeline','Timeline');for(const t of d.timeline){const item=make('article',null,timeline);item.style.cssText='padding:16px 0 16px 18px;border-left:2px solid #a78b56;'; if(t.event_date)make('small',formatDate(t.event_date),item); make('h3',t.title,item);if(t.details)make('p',t.details,item);}}
-      if(d.photos.length){const gallery=block('Photographs & memories','btd-photographs','Photographs');const grid=make('div',null,gallery);grid.className='btd-gallery';for(const [i,p] of d.photos.entries()){if(!p||!uuid.test(p.id))continue;const a=make('a',null,grid);a.href=endpoint+'&photo='+encodeURIComponent(p.id);a.target='_blank';a.rel='noopener noreferrer';const img=make('img',null,a);img.src=a.href;img.alt='Memorial photograph '+(i+1);img.loading='lazy';img.referrerPolicy='no-referrer';img.style.cssText='width:100%;height:190px;border-radius:8px;object-fit:contain;background:#201e19;';}}
+      if(d.photos.length){
+        const gallery=block('Photographs & memories','btd-photographs','Photographs');const grid=make('div',null,gallery);grid.className='btd-gallery';
+        const photos=d.photos.filter(p=>p&&uuid.test(p.id));const dlg=make('dialog',null,gallery);dlg.className='btd-gallery-view';dlg.setAttribute('aria-label','Memorial photo viewer');
+        const counter=make('p','',dlg), full=make('img',null,dlg);full.referrerPolicy='no-referrer';
+        const controls=make('div',null,dlg);controls.className='btd-gallery-controls';
+        const previous=make('button','Previous',controls),next=make('button','Next',controls),close=make('button','Close',controls);
+        for(const b of [previous,next,close]){b.type='button';b.className='btd-action';}
+        let active=0;
+        function showPhoto(i){active=(i+photos.length)%photos.length;full.src=endpoint+'&photo='+encodeURIComponent(photos[active].id);full.alt='Memorial photograph '+(active+1);counter.textContent=(active+1)+' of '+photos.length;if(!dlg.open)dlg.showModal();}
+        previous.addEventListener('click',()=>showPhoto(active-1));next.addEventListener('click',()=>showPhoto(active+1));close.addEventListener('click',()=>dlg.close());
+        dlg.addEventListener('keydown',e=>{if(e.key==='ArrowRight'){e.preventDefault();showPhoto(active+1);}if(e.key==='ArrowLeft'){e.preventDefault();showPhoto(active-1);}});
+        for(const [i,p] of photos.entries()){
+          const a=make('a',null,grid);a.href=endpoint+'&photo='+encodeURIComponent(p.id);a.target='_blank';a.rel='noopener noreferrer';
+          const img=make('img',null,a);img.src=a.href;img.alt='Memorial photograph '+(i+1);img.loading='lazy';img.referrerPolicy='no-referrer';img.style.cssText='width:100%;aspect-ratio:1.15;border:1px solid #9b8050;border-radius:8px;object-fit:cover;background:#201e19;';
+          if(typeof dlg.showModal==='function')a.addEventListener('click',e=>{e.preventDefault();showPhoto(i);});
+        }
+      }
       async function tributeRpc(name,params){
         const r=await fetch('https://fdzjsesufingwbvbvsxm.supabase.co/rest/v1/rpc/btd_pilot_'+name,{method:'POST',headers:{apikey:TRIBUTE_KEY,'Content-Type':'application/json'},body:JSON.stringify(params),cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer'});
         if(!r.ok)throw Error('Unable to complete this request right now. Please try again later.');return r.json();
@@ -130,7 +153,7 @@
             try{
               const saved=await tributeRpc('submit_tribute',{p_device:device,p_kind:kind,p_name:name.value.trim(),p_body:body?body.value.trim():'',p_request_id:request});
               if(saved!==true)throw Error('Could not confirm the tribute.');
-              message.textContent=hasMemory?'Thank you. Your memory has been sent to the memorial owner for approval.':'Your candle has been lit in remembrance.';
+              message.textContent=hasMemory?'Thank you. Your memory has been sent to the memorial owner for approval.':'Your candle has been lit in remembrance.';if(!hasMemory)document.getElementById('btd-candle-art')?.classList.add('lit');
               form.reset();request=crypto.randomUUID();
               if(!hasMemory){try{const updated=await tributeRpc('visitor_tributes',{p_device:device});if(updated)count.textContent=updated.candle_count+' '+(updated.candle_count===1?'candle lit':'candles lit');}catch{}}
             }catch{message.textContent='Unable to confirm your tribute. Please try again later.';}
@@ -140,7 +163,7 @@
         let count;
         if(data.candles_enabled){
           const candle=block('Light a candle','btd-light-candle','Light a Candle');
-          const flame=make('div','🕯️',candle);flame.style.cssText='font-size:3rem;text-align:center;';
+          const flame=make('div',null,candle);flame.id='btd-candle-art';flame.className='btd-real-candle'+(data.candle_count>0?' lit':'');flame.setAttribute('aria-hidden','true');make('div',null,flame).className='wax';make('div',null,flame).className='flame';
           count=make('p',data.candle_count+' '+(data.candle_count===1?'candle lit':'candles lit'),candle);count.style.textAlign='center';
           submitForm(candle,'candle','Light a Candle','Honor '+d.name+' by lighting a candle in remembrance.',false);
         }
@@ -158,8 +181,13 @@
         if(!Array.isArray(family)||!family.length)return;
         const panel=block('Family tree','btd-family-tree','Family Tree');
         const center=make('p',d.name,panel);center.style.cssText='border:1px solid #c5a66c;border-radius:8px;text-align:center;font-size:1.2rem;font-weight:bold;color:#f1ce86;padding:16px;';
-        const grid=make('div',null,panel);grid.style.cssText='display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:10px;';
-        for(const person of family){const card=make('article',null,grid);card.style.cssText='border:1px solid #b5985f;border-radius:8px;text-align:center;padding:14px;overflow-wrap:anywhere;';make('strong',person.name,card);if(person.relationship)make('p',person.relationship,card);}
+        const groups=new Map([['Parents',[]],['Siblings',[]],['Spouse / partner',[]],['Children',[]],['Grandchildren',[]],['Great-grandchildren',[]],['Other family',[]]]);
+        for(const person of family){
+          const rel=(person.relationship||'').trim().toLowerCase();
+          const group=/^(great[ -]?grand(child|son|daughter|children))$/.test(rel)?'Great-grandchildren':/^(grand(child|son|daughter|children))$/.test(rel)?'Grandchildren':/^(mother|father|parent|mom|dad)$/.test(rel)?'Parents':/^(brother|sister|sibling)$/.test(rel)?'Siblings':/^(wife|husband|spouse|partner)$/.test(rel)?'Spouse / partner':/^(son|daughter|child)$/.test(rel)?'Children':'Other family';
+          groups.get(group).push(person);
+        }
+        for(const [label,people] of groups){if(!people.length)continue;const group=make('section',null,panel);group.className='btd-family-group';make('h3',label,group);const grid=make('div',null,group);grid.className='btd-family-grid';for(const person of people){const card=make('article',null,grid);card.className='btd-family-person';make('strong',person.name,card);if(person.relationship)make('p',person.relationship,card);}}
       }
       visitorFamily().catch(()=>{});
       visitorTributes().catch(()=>{});
