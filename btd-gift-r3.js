@@ -109,3 +109,25 @@ async function boot(){
 }
 client?.auth.onAuthStateChange((event)=>{if(event==='PASSWORD_RECOVERY'){recovery=true;setTimeout(boot,0);}else if(event==='SIGNED_OUT'){setTimeout(boot,0);}});
 boot();
+
+/* Keep gift editing private while giving the verified owner control of an approved visitor snapshot. */
+const originalPilotShowMemorial=showMemorial;
+showMemorial=async function(id){
+ const current=epoch;await originalPilotShowMemorial(id);if(!valid(current))return;
+ const privatePanel=Array.from(root.querySelectorAll('.panel')).find(p=>p.querySelector('h2')?.textContent==='Privacy & backups');
+ if(!privatePanel)return;
+ const publication=privatePanel.querySelector('p');if(!publication)return;
+ publication.textContent='Checking visitor access…';
+ try{
+   const {data:pub,error:pubError}=await client.rpc('btd_pilot_my_publication',{p_memorial_id:id});
+   if(!valid(current)||!privatePanel.isConnected)return;
+   if(pubError)throw Error('Publication status unavailable');
+   if(pub?.published&&pub.device){
+     const header=root.querySelector('.panel p');if(header)header.textContent='Public visitor snapshot · Signature gift';
+     publication.textContent='An approved copy of the life story, timeline and selected photos is visible to anyone who opens the keepsake link. Family entries and other files remain private. Edits and new uploads are not automatically published. New uploads require a private recovery copy; recovery copies are not independent backups. Keep original media independently.';
+     const support=privatePanel.querySelector('a');
+     const link=el('a','View memorial',{href:'https://beyondthedates.life/?device='+encodeURIComponent(pub.device),target:'_blank',rel:'noopener noreferrer'});privatePanel.insertBefore(link,support);
+     privatePanel.insertBefore(button('Make memorial private',()=>run(async mark=>{if(!confirm('Make the visitor memorial private? Your original memorial and files will remain saved.'))return;const {error}=await client.rpc('btd_pilot_unpublish',{p_memorial_id:id});if(error)throw Error('Could not make the memorial private. Please contact support.');if(valid(mark)){await showMemorial(id);say('Memorial is now private.');}}),'secondary'),support);
+   }else publication.textContent='Your memorial is private. New uploads require a private recovery copy before being marked saved. Recovery copies are in the same service, not independent disaster backups. Keep original media independently. Contact support to request publication of selected content. Full backup export is not available in this pilot.';
+ }catch{if(valid(current)&&privatePanel.isConnected)publication.textContent='Unable to check visitor access. Contact support to confirm privacy status. Keep original media independently.';}
+};
