@@ -145,7 +145,7 @@ showMemorial=async function(id){
   const statusLine=el('p',pub.published?'Currently public':'Currently private',{class:'muted'});choices.append(statusLine);
   if(pub.published&&pub.device)choices.append(el('a','View public memorial',{href:'https://beyondthedates.life/?device='+encodeURIComponent(pub.device),target:'_blank',rel:'noopener noreferrer'}));
   const privacyText=privacy.querySelector('p');if(privacyText)privacyText.textContent='Manage visitor access in the Public memorial section above. Your original media and private recovery copies remain private. Recovery copies are not independent backups; keep originals independently.';
-  choices.append(el('p','Your loved one’s name and dates will be visible. Family tree entries are managed separately in Family Tree. Private written memories, voice recordings, videos, other photo formats and unselected photos stay private. Review text and photographs before sharing.'));
+  choices.append(el('p','Your loved one’s name and dates will be visible. Family tree entries are managed separately in Family Tree. Private written memories and all unselected files stay private. Choose which video and voice files to share in Photos & Media. Review everything before sharing.'));
   const box=(label,selected,parent)=>{const l=el('label',null,{class:'check'});const x=el('input',null,{type:'checkbox'});x.checked=!!selected;l.append(x,el('span',label));parent.append(l);return x;};
   const includeStory=box('Include saved life story',pub.include_story,choices);
   const includeTimeline=box('Include saved timeline',pub.include_timeline,choices);
@@ -296,12 +296,17 @@ showMemorial=async function(id){
  }else notifications.append(el('p','Visitor activity is not available for this memorial yet.',{class:'muted'}));
  const pushPanel=el('section',null,{class:'panel'});
  pushPanel.append(el('h2','Phone notifications'),el('p','Checking optional phone notification availability…'),el('p','Preservation reminders can be reviewed from Your memorials.',{class:'muted'}));
+ const mediaPublication=el('section',null,{class:'panel'});
+ mediaPublication.append(el('h2','Publish Videos & Voice Recordings'),el('p','Choose exactly which recordings visitors may play. Your other files remain private.'));
+ const resting=el('section',null,{class:'panel'});
+ resting.append(el('h2','Final Resting Place'),el('p','Add the cemetery and optional location details. You choose whether to share them publicly.'));
  const defs=[
  ['home','⌂','Overview',[overview]],
  ['story','▤','Life Story',[story]],
  ['timeline','◷','Timeline',[timeline]],
  ['family','♧','Family Tree',[family,familyPub]],
- ['media','▧','Photos & Media',[media]],
+ ['media','▧','Photos & Media',[media,mediaPublication]],
+ ['resting','⌖','Final Resting Place',[resting]],
  ['tributes','✦','Visitor Tributes',[tributes,written]],
  ['notifications','🔔','Notifications',[notifications,pushPanel]],
  ['publish','◈','Publish & Design',[publication]],
@@ -364,6 +369,7 @@ showMemorial=async function(id){
  notifications.append(button('Refresh activity',()=>run(async mark=>{if(valid(mark))await showMemorial(id);}), 'secondary'));
  jump(privacy,'Manage notifications','notifications');
  loadPilotPushControls(id,pushPanel,current);
+ loadPilotExtraControls(id,mediaPublication,resting,current);
  select(selected,false);
 };
 
@@ -413,4 +419,45 @@ async function loadPilotPushControls(id,p,current){
   }),'secondary'));
   p.append(el('p','Several tributes arriving close together may be grouped into fewer alerts. All candles and memories remain in Visitor Tributes. No visitor content or names are included in phone alerts.',{class:'muted'}));
  }catch{if(valid(current)&&p.isConnected)p.append(el('p','Notification settings could not be loaded. You can still review all visitor tributes here.'));}
+}
+
+/* Explicitly opt-in video/voice public selections and resting place visibility. */
+async function loadPilotExtraControls(id,mediaPanel,restingPanel,current){
+ try{
+  const {data,error}=await client.rpc('btd_pilot_owner_extras',{p_memorial_id:id});
+  if(!valid(current)||!mediaPanel.isConnected||!restingPanel.isConnected)return;
+  if(error||!data){mediaPanel.append(el('p','Public recording selections are not yet available for this memorial. Your uploads are private.'));restingPanel.append(el('p','Resting place settings are not yet available for this memorial.'));return;}
+  const selected=new Set(data.media_ids||[]),inputs=[];
+  for(const [kind,title] of [['video','Videos'],['audio','Voice Recordings']]){
+   mediaPanel.append(el('h3',title));
+   const items=(data.available||[]).filter(m=>m.kind===kind);
+   if(!items.length){mediaPanel.append(el('p','No saved '+title.toLowerCase()+' yet. Use the upload form above.',{class:'muted'}));continue;}
+   items.forEach((m,i)=>{const row=el('label',null,{class:'check'}),check=el('input',null,{type:'checkbox'});check.checked=selected.has(m.id);check.disabled=!data.editable;row.append(check,el('span',m.label||title+' '+(i+1)));mediaPanel.append(row);inputs.push({id:m.id,check});});
+  }
+  if(data.editable){
+   mediaPanel.append(el('p','These are original audio and video files, which may contain voices, images, or embedded information. Only share recordings you have permission to publish.',{class:'btd-help-note'}));
+   const consent=el('label',null,{class:'check'}),agree=el('input',null,{type:'checkbox'});consent.append(agree,el('span','I approve the selected recordings for anyone who can open the public memorial.'));mediaPanel.append(consent);
+   mediaPanel.append(button('Save recording publication',()=>run(async mark=>{
+    const ids=inputs.filter(e=>e.check.checked).map(e=>e.id);
+    if(!agree.checked)throw Error('Please confirm the selected recordings before saving.');
+    if(!confirm('Save '+ids.length+' recording(s) for public playback? Unselected recordings will remain private.'))return;
+    const r=await client.rpc('btd_pilot_save_extra_media',{p_memorial_id:id,p_media_ids:ids,p_confirm:true});
+    if(r.error||r.data!==true)throw Error('Could not save recording publication. Please retry.');
+    if(valid(mark)){await showMemorial(id);say('Recording selections saved.');}
+   })));
+  }
+  const locationForm=el('div',null,{class:'btd-entry-form'});
+  const cemetery=field(locationForm,'Cemetery or resting place','text',{maxlength:'200',placeholder:'Cemetery name'});cemetery.value=data.cemetery||'';
+  const details=field(locationForm,'Location details (optional)','textarea',{maxlength:'500',rows:'4',placeholder:'City, state, section, plot or directions'});details.value=data.location_details||'';
+  const visibleLabel=el('label',null,{class:'check'}),visible=el('input',null,{type:'checkbox'});visible.checked=data.resting_public===true;visibleLabel.append(visible,el('span','Show this resting place on the public memorial'));locationForm.append(visibleLabel);
+  for(const e of [cemetery,details,visible])e.disabled=!data.editable;
+  restingPanel.append(locationForm);
+  if(data.editable)restingPanel.append(button('Save resting place',()=>run(async mark=>{
+   if(visible.checked&&!cemetery.value.trim())throw Error('Enter a cemetery or resting place name before publishing.');
+   if(visible.checked&&!confirm('Make these resting place details visible to anyone who opens the public memorial?'))return;
+   const r=await client.rpc('btd_pilot_save_resting',{p_memorial_id:id,p_cemetery:cemetery.value.trim(),p_location:details.value.trim(),p_public:visible.checked,p_confirm:visible.checked});
+   if(r.error||r.data!==true)throw Error('Could not save the resting place. Please retry.');
+   if(valid(mark)){await showMemorial(id);say(visible.checked?'Resting place saved for public display.':'Resting place saved privately.');}
+  })));
+ }catch{if(valid(current)){mediaPanel.append(el('p','Could not load recording publication settings. Your recordings remain unchanged.'));restingPanel.append(el('p','Could not load resting place settings. Please refresh.'));}}
 }
