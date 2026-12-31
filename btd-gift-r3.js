@@ -212,3 +212,26 @@ showMemorial=async function(id){
   }
  }catch{/* Private editor must continue to work if tribute controls are unavailable. */}
 };
+
+/* Family entries are copied only after explicit owner selection; none are public by default. */
+const priorFamilyShow=showMemorial;
+showMemorial=async function(id){
+ const current=epoch;await priorFamilyShow(id);if(!valid(current))return;
+ try{
+  const {data,error}=await client.rpc('btd_pilot_owner_family',{p_memorial_id:id});
+  if(error||!data||!valid(current))return;
+  const p=panel('Public family tree','Choose individual family entries to show to visitors. All unselected family names and relationships remain private. Only publish people and details you have permission to share.');
+  const publ=Array.from(root.querySelectorAll('.panel')).find(x=>x.querySelector('h2')?.textContent==='Public memorial');
+  if(publ)root.insertBefore(p,publ.nextSibling);
+  else root.insertBefore(p,root.children[2]||null);
+  const selected=new Set(data.selected_ids||[]), checks=[];
+  for(const entry of data.available||[]){const label=el('label',null,{class:'check'});const input=el('input',null,{type:'checkbox'});input.checked=selected.has(entry.id);input.disabled=!data.editable;label.append(input,el('span',[entry.title,entry.details].filter(Boolean).join(' — ')));p.append(label);checks.push({id:entry.id,input});}
+  if(!checks.length)p.append(el('p','Add people in the Family section first.'));
+  if(data.editable)p.append(button('Publish selected family entries',()=>run(async mark=>{
+   const ids=checks.filter(c=>c.input.checked).map(c=>c.id);
+   if(!confirm(ids.length?'Publish the '+ids.length+' selected family names and relationship details to everyone with the memorial link?':'Remove the family tree from the public memorial? Private family entries will stay saved.'))return;
+   const {error}=await client.rpc('btd_pilot_publish_family',{p_memorial_id:id,p_ids:ids,p_confirm:true});
+   if(error)throw Error('Unable to update the public family tree.');if(valid(mark)){await showMemorial(id);say(ids.length?'Selected family entries published.':'Public family tree hidden.');}
+  })));
+ }catch{/* Private entries remain unchanged. */}
+};

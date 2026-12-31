@@ -153,6 +153,15 @@
           submitForm(memories,'memory','Send Memory for Approval','A favorite story, a kind word, or a moment you will always remember.',true);
         }
       }
+      async function visitorFamily(){
+        const family=await tributeRpc('visitor_family',{p_device:device});
+        if(!Array.isArray(family)||!family.length)return;
+        const panel=block('Family tree','btd-family-tree','Family Tree');
+        const center=make('p',d.name,panel);center.style.cssText='border:1px solid #c5a66c;border-radius:8px;text-align:center;font-size:1.2rem;font-weight:bold;color:#f1ce86;padding:16px;';
+        const grid=make('div',null,panel);grid.style.cssText='display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:10px;';
+        for(const person of family){const card=make('article',null,grid);card.style.cssText='border:1px solid #b5985f;border-radius:8px;text-align:center;padding:14px;overflow-wrap:anywhere;';make('strong',person.name,card);if(person.relationship)make('p',person.relationship,card);}
+      }
+      visitorFamily().catch(()=>{});
       visitorTributes().catch(()=>{});
 
       const owner=make('a','Memorial Owner Sign In / Manage Memorial',section);owner.href='./activate-gift.html';owner.className='btd-owner-link';
