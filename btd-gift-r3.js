@@ -11,6 +11,14 @@ function say(message){status.textContent=message||'';}
 function clear(){for(const u of urls)URL.revokeObjectURL(u);urls=[];root.replaceChildren();account.replaceChildren();}
 function panel(title,description){const s=el('section',null,{class:'panel'});s.append(el('h2',title));if(description)s.append(el('p',description,{class:'muted'}));root.append(s);return s;}
 function field(form,name,type,options={}){const l=el('label',name);const input=el(type==='textarea'?'textarea':'input',null,type==='textarea'?options:{type,...options});l.append(input);form.append(l);return input;}
+function passwordControl(input,isNew){
+ const helper=el('small',isNew?'Password must be at least 12 characters.':'New passwords must be at least 12 characters. Enter your existing password to sign in.',{class:'btd-password-help'});
+ const id='password-help';helper.id=id;input.setAttribute('aria-describedby',id);
+ input.parentElement.append(helper);
+ const toggle=button('Show password',()=>{const visible=input.type==='password';input.type=visible?'text':'password';toggle.textContent=visible?'Hide password':'Show password';toggle.setAttribute('aria-pressed',String(visible));},'secondary btd-password-toggle');
+ toggle.setAttribute('aria-pressed','false');input.parentElement.after(toggle);
+}
+function normalizeActivationCode(value){return value.normalize('NFKC').replace(/[\s\p{Dash_Punctuation}\u2212]/gu,'').toUpperCase();}
 function check(form,name){const l=el('label',null,{class:'check'});const input=el('input',null,{type:'checkbox',required:'required'});l.append(input,el('span',name));form.append(l);return input;}
 function formFor(parent,title,fn){const form=el('form');const b=el('button',title,{type:'submit'});parent.append(form);form.addEventListener('submit',e=>{e.preventDefault();run(async mark=>{await fn(mark);});});return {form,submit:()=>form.append(b)};}
 function valid(mark){return mark===epoch;}
@@ -21,30 +29,30 @@ function policyList(parent,withChecks=false){
  const checks={};for(const k of Object.keys(labels)){const details=el('details');details.append(el('summary',labels[k]+' · '+policy[k].version),el('p',policy[k].body,{class:'agreement'}));parent.append(details);if(withChecks) checks[k]=check(parent,'I have read and '+(k==='privacy'?'acknowledge':'accept')+' the '+labels[k].toLowerCase()+'.');}return checks;
 }
 function unavailable(){clear();const p=panel('Your gift activation is being prepared.','Your printed card has brought you to the right place. Please keep the card until Beyond the Dates confirms your gift is ready. No payment or personal information is needed here.');const list=el('ol');for(const s of ['Scan your card','Create your account','Verify your email','Enter your private activation code'])list.append(el('li',s));p.append(list);}
-function renderAuth(mode='signin'){clear(); const signup=mode==='signup',reset=mode==='reset';const p=panel(signup?'Create your account':reset?'Recover your password':'Sign in','Use your own email address. Your memorial will be private in this pilot. No online payments are accepted.');
+function renderAuth(mode='signin',initialEmail=''){clear(); const signup=mode==='signup',reset=mode==='reset';const p=panel(signup?'Create your account':reset?'Recover your password':'Sign in','Use your own email address. Your memorial starts private. You control what is shared.');
  const {form,submit}=formFor(p,signup?'Create account':reset?'Send recovery email':'Sign in',async mark=>{
   const emailValue=email.value.trim();let result;
-  if(signup){result=await client.auth.signUp({email:emailValue,password:pw.value,options:{emailRedirectTo:RETURN}});pw.value='';if(!valid(mark))return;if(result.error)throw Error('Account creation was not completed. Check your details or use sign in / password recovery.');renderAuth('signin');say('Check your inbox and spam folder for the verification email. Open the link, then sign in and enter the code from your card.');}
-  else if(reset){result=await client.auth.resetPasswordForEmail(emailValue,{redirectTo:RETURN});if(!valid(mark))return;if(result.error)throw Error('Recovery request could not be sent. Try again later.');renderAuth('signin');say('If an eligible account exists, check your email for recovery instructions.');}
+  if(signup){if(pw.value.length<12)throw Error('Password must be at least 12 characters.');result=await client.auth.signUp({email:emailValue,password:pw.value,options:{emailRedirectTo:RETURN}});pw.value='';if(!valid(mark))return;if(result.error)throw Error('Account creation was not completed. Check your details or use sign in / password recovery.');renderAuth('signin',emailValue);say('Check your inbox and spam folder for the verification email. Open the link, then sign in and enter your activation code or accept your family invitation.');}
+  else if(reset){result=await client.auth.resetPasswordForEmail(emailValue,{redirectTo:RETURN});if(!valid(mark))return;if(result.error)throw Error('Recovery request could not be sent. Try again later.');renderAuth('signin',emailValue);say('If an eligible account exists, check your email for recovery instructions.');}
   else{result=await client.auth.signInWithPassword({email:emailValue,password:pw.value});pw.value='';if(!valid(mark))return;if(result.error)throw Error('Sign-in failed. Confirm your email, check your password, or use password recovery.');await boot();}
  });
- const email=field(form,'Email address','email',{autocomplete:'email',required:true,maxlength:254});
- let pw;if(!reset)pw=field(form,'Password','password',{autocomplete:signup?'new-password':'current-password',required:true,minlength:signup?12:1,maxlength:128});
+ const email=field(form,'Email address','email',{autocomplete:'email',required:true,maxlength:254});email.value=initialEmail;
+ let pw;if(!reset){pw=field(form,'Password','password',{autocomplete:signup?'new-password':'current-password',required:true,minlength:signup?12:1,maxlength:128});passwordControl(pw,signup);}
  if(signup){const notice=el('details');notice.append(el('summary','Read privacy policy'),el('p',policy.privacy.body,{class:'agreement'}));form.append(notice);check(form,'I have read the privacy policy.');}
- submit();p.append(el('div',null,{class:'actions'}));const actions=p.lastChild;if(!signup)actions.append(button('Create an account',()=>renderAuth('signup'),'secondary'));if(mode!=='signin')actions.append(button('Back to sign in',()=>renderAuth('signin'),'secondary'));if(!reset)actions.append(button('Forgot password',()=>renderAuth('reset'),'secondary'));
+ submit();p.append(el('div',null,{class:'actions'}));const actions=p.lastChild;if(!signup)actions.append(button('Create an account',()=>renderAuth('signup',email.value),'secondary'));if(mode!=='signin')actions.append(button('Back to sign in',()=>renderAuth('signin',email.value),'secondary'));if(!reset)actions.append(button('Forgot password',()=>renderAuth('reset',email.value),'secondary'));
  if(!signup&&!reset){const btn=button('Resend verification email',()=>run(async mark=>{if(!email.reportValidity())return;const {error}=await client.auth.resend({type:'signup',email:email.value.trim(),options:{emailRedirectTo:RETURN}});if(valid(mark))say(error?'Verification email could not be sent. Please wait before trying again.':'If verification is needed, check your email.');}),'secondary');actions.append(btn);}
 }
 function signout(){epoch++;clear();say('Signing out…');client.auth.signOut({scope:'local'}).then(({error})=>{if(error){say('Sign out could not be confirmed; close this tab on a shared device.');return;}boot();});}
 function addAccount(){account.append(button('Sign out',signout,'secondary'));}
-function renderRecovery(){clear();const p=panel('Choose a new password','Use a new, unique password.');const {form,submit}=formFor(p,'Update password',async mark=>{const {error}=await client.auth.updateUser({password:pw.value});pw.value='';if(error)throw Error('Password update unsuccessful. Restart recovery.');if(!valid(mark))return;recovery=false;await client.auth.signOut({scope:'local'});await boot();say('Password updated. Sign in with your new password.');});const pw=field(form,'New password','password',{required:true,minlength:12,maxlength:128,autocomplete:'new-password'});submit();}
+function renderRecovery(){clear();const p=panel('Choose a new password','Use a new, unique password.');const {form,submit}=formFor(p,'Update password',async mark=>{if(pw.value.length<12)throw Error('Password must be at least 12 characters.');const {error}=await client.auth.updateUser({password:pw.value});pw.value='';if(error)throw Error('Password update unsuccessful. Restart recovery.');if(!valid(mark))return;recovery=false;await client.auth.signOut({scope:'local'});await boot();say('Password updated. Sign in with your new password.');});const pw=field(form,'New password','password',{required:true,minlength:12,maxlength:128,autocomplete:'new-password'});passwordControl(pw,true);submit();}
 function renderClaim(){clear();addAccount();const p=panel('Activate your gift','Enter the one-time code handwritten on your card and your loved one’s name. Your Signature gift includes 500 MB and the first year of preservation from activation. Your physical keepsake will be linked later.');
  const {form,submit}=formFor(p,'Activate memorial',async mark=>{
   const a={backup_acknowledged:backup.checked,terms_accepted:checks.terms.checked,privacy_acknowledged:checks.privacy.checked,preservation_accepted:checks.preservation.checked,liability_accepted:checks.liability.checked};
   for(const k of ['terms','privacy','preservation','liability'])a[k+'_version']=policy[k].version;
-  const result=await rpc('claim',{p_code:code.value,p_name:name.value.trim(),p_agreements:a});code.value='';
+  const cleaned=normalizeActivationCode(code.value);if(!/^[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{16}$/.test(cleaned))throw Error('Enter all 16 letters and numbers from your activation card. Dashes and spaces are optional.');const result=await rpc('claim',{p_code:cleaned,p_name:name.value.trim(),p_agreements:a});code.value='';
   if(!valid(mark))return;if(!result?.success)throw Error('Gift activation is unavailable. Verify the code, confirm your purchase with Beyond the Dates and try again later.');say('Your private memorial is ready.');await showMemorial(result.memorial_id);
  });
- const code=field(form,'Private activation code','text',{maxlength:32,autocomplete:'off',autocapitalize:'characters',spellcheck:'false',required:true});
+ const code=field(form,'Private activation code','text',{maxlength:48,autocomplete:'off',autocapitalize:'characters',spellcheck:'false',required:true});const codeHelp=el('small','Enter the 16 letters and numbers on your card. Dashes and spaces are optional.',{class:'btd-password-help',id:'activation-code-help'});code.setAttribute('aria-describedby','activation-code-help');code.parentElement.append(codeHelp);
  const name=field(form,'Name of your loved one','text',{maxlength:200,required:true,autocomplete:'off'});
  const checks=policyList(form,true);const backup=check(form,'I understand that Beyond the Dates should not be the only copy of irreplaceable photos, videos, recordings and memories. I should keep independent copies of my originals. The same-provider recovery copy is not an independent disaster backup. This acknowledgment is not a waiver of my rights.');submit();
 }
@@ -164,7 +172,7 @@ showMemorial=async function(id){
   syncCover();cover.value=pub.cover_photo_id||'';choices.append(coverLabel);
   const selection=(label,options,value)=>{const l=el('label',label),s=el('select');s.style.cssText='display:block;width:100%;padding:10px;border-radius:6px;';for(const [v,t] of options)s.append(el('option',t,{value:v}));s.value=value;l.append(s);choices.append(l);return s;};
   const crop=selection('Header crop',[['center','Centered photo'],['right','Portrait from right side']],pub.cover_crop||'center');
-  const theme=selection('Header colors',[['black_gold','Black and antique gold'],['navy_red','Navy and crimson']],pub.theme||'black_gold');
+  const theme=selection('Header colors',[['black_gold','Tree of Life · black and antique gold (standard)'],['navy_red','Navy and crimson']],pub.theme||'black_gold');
   choices.append(el('p','Save changes in the life story and timeline before publishing. New uploads are not selected automatically.'));
   const ack=box('I approve sharing the selected saved content with anyone who opens the keepsake link.',false,choices);
   choices.append(button('Publish selected content',()=>run(async mark=>{
@@ -382,7 +390,7 @@ showMemorial=async function(id){
 const baseChoiceRender=renderChoices;
 renderChoices=function(gifts,shares=[]){baseChoiceRender(gifts);const h=document.querySelector('.hero h1');if(h)h.textContent='Your memorials';renderSharedChoices(shares);}
 const baseAuthRender=renderAuth;
-renderAuth=function(mode){const h=document.querySelector('.hero h1');if(h)h.textContent='Your Gift of Remembrance';return baseAuthRender(mode);}
+renderAuth=function(mode,initialEmail){const h=document.querySelector('.hero h1');if(h)h.textContent='Your Gift of Remembrance';return baseAuthRender(mode,initialEmail);}
 
 /* Per-memorial, per-device visitor notifications. No permission request occurs until the owner taps Enable. */
 async function loadPilotPushControls(id,p,current){
