@@ -332,8 +332,8 @@ showMemorial=async function(id){
  }
  if(media){const rows=[...media.querySelectorAll(':scope > .row')];if(rows.length){const wrapper=el('div',null,{class:'btd-photo-grid'});media.append(el('h3','Saved photos, videos and recordings'),wrapper);for(const row of rows)wrapper.append(row);}}
  if(privacy){
-   const notifications=el('section',null,{class:'panel'});notifications.append(el('h2','Notifications'),el('p','New visitor memories and candle counts appear in Visitor Tributes. Push and email delivery are not yet active in production.'),el('p','Preservation reminders can be reviewed from Your memorials, even while optional device delivery is unavailable.',{class:'muted'}));
-   privacy.before(notifications);
+   const notifications=el('section',null,{class:'panel'});notifications.append(el('h2','Notifications'),el('p','New visitor memories and candle counts appear in Visitor Tributes. Checking optional phone notification availability…'),el('p','Preservation reminders can be reviewed from Your memorials, even while optional device delivery is unavailable.',{class:'muted'}));
+   privacy.before(notifications);loadPilotPushControls(id,notifications,current);
  }
  select(selected,false);
 };
@@ -343,3 +343,44 @@ const baseChoiceRender=renderChoices;
 renderChoices=function(gifts){baseChoiceRender(gifts);const h=document.querySelector('.hero h1');if(h)h.textContent='Your memorials';}
 const baseAuthRender=renderAuth;
 renderAuth=function(mode){const h=document.querySelector('.hero h1');if(h)h.textContent='Your Gift of Remembrance';return baseAuthRender(mode);}
+
+/* Per-memorial, per-device visitor notifications. No permission request occurs until the owner taps Enable. */
+async function loadPilotPushControls(id,p,current){
+ try{
+  const {data,error}=await client.rpc('btd_pilot_push_owner_status',{p_memorial_id:id});
+  if(error||!data?.available||!valid(current)||!p.isConnected)return;
+  const info=p.querySelector('p');if(info)info.textContent='Get optional phone alerts when a visitor lights a candle or sends a memory for approval.';
+  if(!('serviceWorker' in navigator)||!('PushManager' in window)||!('Notification' in window)){p.append(el('p','This browser does not currently support push notifications. On iPhone, add the site to your Home Screen and open it there.'));return;}
+  let registration=await navigator.serviceWorker.getRegistration('/activate-gift.html');
+  let sub=await registration?.pushManager.getSubscription();
+  let state={enabled:false,candles:true,memories:true};
+  if(sub){
+   const result=await client.rpc('btd_pilot_push_device_status',{p_memorial_id:id,p_endpoint:sub.endpoint});if(!result.error&&result.data)state=result.data;
+  }
+  if(!valid(current)||!p.isConnected)return;
+  p.append(el('p',state.enabled&&Notification.permission==='granted'?'Visitor notifications enabled on this device.':'Visitor notifications are not enabled on this device.',{class:'btd-help-note'}));
+  const preference=(label,value)=>{const row=el('label',null,{class:'check'});const input=el('input',null,{type:'checkbox'});input.checked=value;row.append(input,el('span',label));p.append(row);return input;};
+  const candles=preference('New candles',state.candles!==false),memories=preference('New memories awaiting approval',state.memories!==false);
+  p.append(button(state.enabled?'Save notification preferences':'Enable visitor notifications',()=>{
+   if(!candles.checked&&!memories.checked){say('Select at least one kind of notification, or turn off visitor notifications.');return;}
+   const permission=Notification.permission==='granted'?Promise.resolve('granted'):Notification.requestPermission();
+   run(async mark=>{
+    if(await permission!=='granted')throw Error('Notifications were not allowed. Check the browser and phone notification settings.');
+    await navigator.serviceWorker.register('/gift-preservation-sw.js',{scope:'/activate-gift.html'});
+    registration=await Promise.race([navigator.serviceWorker.ready,new Promise((_,reject)=>setTimeout(()=>reject(Error('Notification setup timed out. Please retry.')),12000))]);
+    if(!registration.scope.endsWith('/activate-gift.html'))throw Error('Unexpected service worker scope.');
+    sub=await registration.pushManager.getSubscription();
+    if(!sub){const key=data.public_key.replace(/-/g,'+').replace(/_/g,'/');const bytes=Uint8Array.from(atob(key+'='.repeat((4-key.length%4)%4)),c=>c.charCodeAt(0));sub=await registration.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:bytes});}
+    const j=sub.toJSON();if(!j.keys?.p256dh||!j.keys?.auth)throw Error('Could not read this phone’s notification subscription.');
+    const r=await client.rpc('btd_pilot_push_device_set',{p_memorial_id:id,p_endpoint:j.endpoint,p_p256dh:j.keys.p256dh,p_auth:j.keys.auth,p_candles:candles.checked,p_memories:memories.checked,p_enabled:true});
+    if(r.error||r.data!==true)throw Error('Unable to save notification settings. Please retry.');
+    if(valid(mark)){await showMemorial(id);say('Visitor notification preferences saved on this device.');}
+   });
+  }));
+  if(state.enabled)p.append(button('Turn off visitor notifications on this device',()=>run(async mark=>{
+    if(!sub)return;const r=await client.rpc('btd_pilot_push_device_set',{p_memorial_id:id,p_endpoint:sub.endpoint,p_p256dh:null,p_auth:null,p_candles:false,p_memories:false,p_enabled:false});
+    if(r.error||r.data!==true)throw Error('Unable to turn off notifications.');if(valid(mark)){await showMemorial(id);say('Visitor notifications turned off for this device.');}
+  }),'secondary'));
+  p.append(el('p','Several tributes arriving close together may be grouped into fewer alerts. All candles and memories remain in Visitor Tributes. No visitor content or names are included in phone alerts.',{class:'muted'}));
+ }catch{if(valid(current)&&p.isConnected)p.append(el('p','Notification settings could not be loaded. You can still review all visitor tributes here.'));}
+}

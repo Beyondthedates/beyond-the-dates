@@ -5,8 +5,9 @@ self.addEventListener('activate',event=>event.waitUntil(self.clients.claim()));
 self.addEventListener('push',event=>{
  let data={};try{data=event.data?.json()||{};}catch{}
  const title='Beyond the Dates';
- const text=typeof data.body==='string'?data.body.slice(0,180):'Sign in to review your preservation reminder.';
- event.waitUntil(self.registration.showNotification(title,{body:text,tag:'btd-preservation',data:{url:'/activate-gift.html'}}));
+ const text=typeof data.body==='string'?data.body.slice(0,180):'Sign in to review your memorial.';
+ const tag=data.kind==='memory'?'btd-visitor-memory':data.kind==='candle'?'btd-visitor-candle':'btd-preservation';
+ event.waitUntil(self.registration.showNotification(title,{body:text,tag,data:{url:'/activate-gift.html'}}));
 });
 self.addEventListener('notificationclick',event=>{
  event.notification.close();
