@@ -82,12 +82,14 @@
     started = true; observer.disconnect();
     const section = heading.parentElement;
     section.replaceChildren();
-    make('h1','In Loving Memory',section);
-    make('p','Opening the memorial…',section);
+    make('h1','Beyond the Dates',section);
+    make('p','Opening the keepsake…',section);
     fetch(endpoint,{cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer'}).then(async r=>{if(!r.ok) throw Error('Unavailable');return r.json()}).then(async d=>{
       if(typeof d.name !== 'string' || typeof d.biography !== 'string' || !Array.isArray(d.timeline) || !Array.isArray(d.photos)) throw Error('Unavailable');
       let advanced={};try{const response=await fetch('https://cdsheejmzxkegauaolib.supabase.co/rest/v1/rpc/btd_parity_visitor',{method:'POST',headers:{apikey:TRIBUTE_KEY,'Content-Type':'application/json'},body:JSON.stringify({p_device:device}),cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer'});if(response.ok)advanced=await response.json()||{};}catch{}
-      let visitorKind=null;try{const response=await fetch('https://cdsheejmzxkegauaolib.supabase.co/rest/v1/rpc/btd_onboarding_visitor_kind',{method:'POST',headers:{apikey:TRIBUTE_KEY,'Content-Type':'application/json'},body:JSON.stringify({p_device:device}),cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer'});if(response.ok)visitorKind=await response.json();}catch{}
+      let visitorKind;try{const response=await fetch('https://cdsheejmzxkegauaolib.supabase.co/rest/v1/rpc/btd_onboarding_visitor_kind',{method:'POST',headers:{apikey:TRIBUTE_KEY,'Content-Type':'application/json'},body:JSON.stringify({p_device:device}),cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer'});if(response.ok)visitorKind=await response.json();}catch{}
+      // A failed type lookup must not imply that a living person has died.
+      const living=visitorKind==='living',remembrance=visitorKind==='remembrance'||visitorKind===null;
       const design=advanced.design||{}, metadata=new Map((advanced.media||[]).map(x=>[x.id,x]));
       const validPhoto=id=>uuid.test(id||'')&&d.photos.some(p=>p.id===id);
       document.title = d.name + ' | Beyond the Dates';
@@ -99,7 +101,7 @@
       if(hasCover){const portrait=make('div',null,cover);portrait.className='btd-portrait '+(d.cover_crop==='right'?'right':'');const img=make('img',null,portrait);img.src=endpoint+'&photo='+encodeURIComponent(d.cover_photo_id);img.alt='Selected memorial portrait';img.referrerPolicy='no-referrer';if(design.portrait_custom){portrait.classList.remove('right');const x=Math.max(0,Math.min(100,Number(design.portrait_x)||0)),y=Math.max(0,Math.min(100,Number(design.portrait_y)||0)),z=Math.max(1,Math.min(3,Number(design.portrait_zoom)/100||1));img.style.objectPosition=x+'% '+y+'%';img.style.transform='scale('+z+')';img.style.transformOrigin=x+'% '+y+'%';}}
       else cover.classList.add('no-photo');
       const copy=make('div',null,cover);copy.className='btd-cover-copy';
-      make('p',visitorKind==='living'?'Living Legacy':'In loving memory',copy).className='btd-kicker';
+      make('p',living?'Living Legacy':remembrance?'In loving memory':'Beyond the Dates',copy).className='btd-kicker';
       make('h1',d.name,copy);
       const dates=[formatDate(d.birth_date),formatDate(d.death_date)].filter(Boolean).join(' – ');if(dates)make('p',dates,copy);if(typeof design.tribute==='string'&&design.tribute.trim())make('p',design.tribute,copy).className='btd-personal-tribute';
       const memoryNav=make('nav',null,section);memoryNav.className='btd-memory-nav';memoryNav.setAttribute('aria-label','Memorial sections');
@@ -112,7 +114,7 @@
         ['Videos','btd-videos','No videos have been shared yet.'],
         ['Voice Recordings','btd-voice','No voice recordings have been shared yet.'],
         ['Family Tree','btd-family-tree','No family tree entries have been shared yet.'],
-        ['Final Resting Place','btd-resting','No resting place has been shared yet.'],
+        ...(remembrance?[['Final Resting Place','btd-resting','No resting place has been shared yet.']]:[]),
         ['Light a Candle','btd-light-candle','Candle tributes are currently unavailable.'],
         ['Leave a Memory','btd-share-memory','Visitor memories are currently unavailable.'],
         ['Share','btd-share','']
@@ -122,10 +124,10 @@
       const block=(title,id)=>{const panel=panels.get(id);panel.replaceChildren();make('h2',sections.find(x=>x[1]===id)[0],panel);return panel;};
       const actions=make('div',null,cover);actions.className='btd-hero-actions';
       for(const [label,target] of [['Light a Candle','btd-light-candle'],['Share a Memory','btd-share-memory']]){const link=make('a',label,actions);link.href='#'+target;link.className='btd-action';}
-      const sharePanel=block('Share','btd-share');const share=make('button','Share Memorial',sharePanel);share.type='button';share.className='btd-action';
+      const sharePanel=block('Share','btd-share');const share=make('button',living?'Share Living Legacy':'Share Memorial',sharePanel);share.type='button';share.className='btd-action';
       const shareStatus=make('p','',sharePanel);shareStatus.setAttribute('role','status');
       const exactLink=location.origin+'/qa-visit.html?device='+encodeURIComponent(device);
-      share.addEventListener('click',async()=>{try{if(navigator.share){await navigator.share({title:d.name+' | Beyond the Dates',url:exactLink});}else if(navigator.clipboard){await navigator.clipboard.writeText(exactLink);shareStatus.textContent='Memorial link copied.';}else{shareStatus.textContent=exactLink;}}catch(e){if(e.name!=='AbortError')shareStatus.textContent=exactLink;}});
+      share.addEventListener('click',async()=>{try{if(navigator.share){await navigator.share({title:d.name+' | Beyond the Dates',url:exactLink});}else if(navigator.clipboard){await navigator.clipboard.writeText(exactLink);shareStatus.textContent=living?'Living Legacy link copied.':'Memorial link copied.';}else{shareStatus.textContent=exactLink;}}catch(e){if(e.name!=='AbortError')shareStatus.textContent=exactLink;}});
       if(d.biography.trim()){
         const bio=block('Life story','btd-life-story','Life Story');
         const paragraphs=d.biography.split(/\n\s*\n/).filter(Boolean);
@@ -179,7 +181,7 @@
           const form=make('form',null,panel);form.className='btd-tribute-form';
           make('p',description,form);
           const name=inputField(form,hasMemory?'Your name (optional; public if approved)':'Your name (optional; shared only with the owner)','input',80);
-          const relationship=hasMemory?inputField(form,'Relationship to your loved one (optional; public if approved)','input',100):null;
+          const relationship=hasMemory?inputField(form,living?'How do you know '+d.name+'? (optional; public if approved)':'Relationship to your loved one (optional; public if approved)','input',100):null;
           const body=hasMemory?inputField(form,'Your memory','textarea',1200,true):null;
           if(hasMemory)make('p','Please share only memories and information you are comfortable making public. The owner will review your submission before it appears.',form);
           const btn=make('button',title,form);btn.type='submit';btn.className='btd-action';
@@ -191,7 +193,7 @@
             try{
               const saved=await tributeRpc(hasMemory?'submit_tribute_v2':'submit_tribute',{p_device:device,p_kind:kind,p_name:name.value.trim(),p_body:body?body.value.trim():'',p_request_id:request,...(hasMemory?{p_relationship:relationship.value.trim()}:{})});
               if(saved!==true)throw Error('Could not confirm the tribute.');
-              message.textContent=hasMemory?'Thank you. Your memory has been sent to the memorial owner for approval.':'Your candle has been lit in remembrance.';if(!hasMemory)document.getElementById('btd-candle-art')?.classList.add('lit');
+              message.textContent=hasMemory?'Thank you. Your memory has been sent to the owner for approval.':remembrance?'Your candle has been lit in remembrance.':'Your candle has been lit.';if(!hasMemory)document.getElementById('btd-candle-art')?.classList.add('lit');
               form.reset();request=crypto.randomUUID();
               if(!hasMemory){try{const updated=await tributeRpc('visitor_tributes',{p_device:device});if(updated)count.textContent=updated.candle_count+' '+(updated.candle_count===1?'candle lit':'candles lit');}catch{}}
             }catch{message.textContent='Unable to confirm your tribute. Please try again later.';}
@@ -203,7 +205,7 @@
           const candle=block('Light a candle','btd-light-candle','Light a Candle');
           const flame=make('div',null,candle);flame.id='btd-candle-art';flame.className='btd-real-candle'+(data.candle_count>0?' lit':'');flame.setAttribute('aria-hidden','true');make('div',null,flame).className='wax';make('div',null,flame).className='flame';
           count=make('p',data.candle_count+' '+(data.candle_count===1?'candle lit':'candles lit'),candle);count.style.textAlign='center';
-          submitForm(candle,'candle','Light a Candle','Honor '+d.name+' by lighting a candle in remembrance.',false);
+          submitForm(candle,'candle','Light a Candle',remembrance?'Honor '+d.name+' by lighting a candle in remembrance.':'Light a candle in honor of '+d.name+'.',false);
         }
         if(data.memories_enabled){
           const memories=block('Share a memory','btd-share-memory','Share a Memory');
@@ -236,12 +238,12 @@
           const section=block('',id);
           items.forEach((m,i)=>{const row=make('article',null,section);row.className='btd-media-entry';const info=metadata.get(m.id);make('h3',info?.title||(kind==='video'?'Video ':'Voice recording ')+(i+1),row);if(info?.memory_date)make('small',formatDate(info.memory_date),row);if(info?.caption)make('p',info.caption,row);const player=make(tag,null,row);player.controls=true;player.preload='none';player.setAttribute('playsinline','');player.setAttribute('aria-label',(kind==='video'?'Video ':'Voice recording ')+(i+1));player.src=extraEndpoint+'&media='+encodeURIComponent(m.id);player.addEventListener('error',()=>{if(!row.querySelector('.btd-play-error'))make('p','This recording could not play in your browser. Please try another browser.',row).className='btd-play-error';});});
         }
-        if(extra.resting&&typeof extra.resting.cemetery==='string'&&extra.resting.cemetery.trim()){const panel=block('Final Resting Place','btd-resting');make('h3',extra.resting.cemetery,panel);if(typeof extra.resting.details==='string'&&extra.resting.details)make('p',extra.resting.details,panel).style.whiteSpace='pre-line';const map=advanced.resting;if(map){if(map.address)make('p',map.address,panel);if(map.plot)make('p','Plot: '+map.plot,panel);const query=map.latitude!==null&&map.longitude!==null?map.latitude+','+map.longitude:map.address;if(query){const a=make('a','Open cemetery in maps',panel);a.href='https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(query);a.target='_blank';a.rel='noopener noreferrer';a.className='btd-action';}}}
+        if(remembrance&&extra.resting&&typeof extra.resting.cemetery==='string'&&extra.resting.cemetery.trim()){const panel=block('Final Resting Place','btd-resting');make('h3',extra.resting.cemetery,panel);if(typeof extra.resting.details==='string'&&extra.resting.details)make('p',extra.resting.details,panel).style.whiteSpace='pre-line';const map=advanced.resting;if(map){if(map.address)make('p',map.address,panel);if(map.plot)make('p','Plot: '+map.plot,panel);const query=map.latitude!==null&&map.longitude!==null?map.latitude+','+map.longitude:map.address;if(query){const a=make('a','Open cemetery in maps',panel);a.href='https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(query);a.target='_blank';a.rel='noopener noreferrer';a.className='btd-action';}}}
       }).catch(()=>{});
       visitorFamily().catch(()=>{});
       visitorTributes().catch(()=>{});
 
-      const owner=make('a','Memorial Owner Sign In / Manage Memorial',section);owner.href='./qa-activate.html';owner.className='btd-owner-link';
+      const owner=make('a',living?'Living Legacy Owner Sign In':'Memorial Owner Sign In / Manage Memorial',section);owner.href='./qa-activate.html';owner.className='btd-owner-link';
       
       const foot=make('p','Every life is more than the dates.',section);foot.style.cssText='margin:24px 0 0;font-style:italic;';
       for(const p of document.querySelectorAll('footer p'))if(p.textContent.includes('Sample family stories are fictional'))p.hidden=true;
