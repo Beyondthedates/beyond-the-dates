@@ -10,7 +10,42 @@ function button(title,click,cls=''){const b=el('button',title,{type:'button',cla
 function say(message){status.textContent=message||'';}
 function clear(){for(const u of urls)URL.revokeObjectURL(u);urls=[];root.replaceChildren();account.replaceChildren();}
 function panel(title,description){const s=el('section',null,{class:'panel'});s.append(el('h2',title));if(description)s.append(el('p',description,{class:'muted'}));root.append(s);return s;}
-function field(form,name,type,options={}){const l=el('label',name);const input=el(type==='textarea'?'textarea':'input',null,type==='textarea'?options:{type,...options});l.append(input);form.append(l);return input;}
+// Direct date typing avoids month/year scrolling on phones; saved value stays ISO.
+function typedDateISO(raw){
+ const s=String(raw||'').trim();if(!s)return '';
+ let y,m,d;const iso=s.match(/^(\d{4})-(\d{2})-(\d{2})$/),us=s.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})$/),digits=s.match(/^(\d{2})(\d{2})(\d{4})$/);
+ if(iso)[y,m,d]=iso.slice(1).map(Number);else if(us||digits){const v=(us||digits).slice(1).map(Number);[m,d,y]=v;}else return null;
+ if(y<1||y>9999||m<1||m>12||d<1)return null;
+ const days=[31,(y%4===0&&(y%100!==0||y%400===0))?29:28,31,30,31,30,31,31,30,31,30,31];
+ if(d>days[m-1])return null;
+ return String(y).padStart(4,'0')+'-'+String(m).padStart(2,'0')+'-'+String(d).padStart(2,'0');
+}
+function displayTypedDate(raw){
+ const v=typedDateISO(raw);return v?v.slice(5,7)+'/'+v.slice(8,10)+'/'+v.slice(0,4):String(raw||'');
+}
+function directDateInput(label,options={}){
+ const input=el('input',null,{...options,type:'text',inputmode:'numeric',placeholder:'MM/DD/YYYY',maxlength:'10',autocomplete:'off',class:'btd-date-input'});
+ const native=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value');
+ const raw=()=>native.get.call(input);
+ const validDate=()=>{const v=raw();input.setCustomValidity(v&&typedDateISO(v)===null?'Enter a valid month, day and four-digit year (MM/DD/YYYY).':'');};
+ Object.defineProperty(input,'value',{configurable:true,get(){const s=raw();return typedDateISO(s)??s;},set(v){native.set.call(input,displayTypedDate(v));validDate();}});
+ input.addEventListener('input',()=>{
+  const before=raw(),caret=input.selectionStart??before.length;
+  if(typedDateISO(before)&&/[-/.]/.test(before)){native.set.call(input,displayTypedDate(before));}
+  else if(!/[A-Za-z]/.test(before)){
+   const count=before.slice(0,caret).replace(/\D/g,'').length,ds=before.replace(/\D/g,'').slice(0,8);
+   const formatted=ds.slice(0,2)+(ds.length>2?'/'+ds.slice(2,4):'')+(ds.length>4?'/'+ds.slice(4):'');
+   native.set.call(input,formatted);let pos=0,n=0;while(pos<formatted.length&&n<count){if(/\d/.test(formatted[pos]))n++;pos++;}try{input.setSelectionRange(pos,pos);}catch{}
+  }
+  validDate();
+ });
+ input.addEventListener('blur',()=>{const v=typedDateISO(raw());if(v)native.set.call(input,displayTypedDate(v));validDate();});
+ const hint=el('small','Type month, day, and four-digit year — e.g. 01/15/1917.',{class:'btd-password-help'});label.append(input,hint);
+ queueMicrotask(()=>input.form?.addEventListener('reset',()=>setTimeout(validDate,0)));
+ return input;
+}
+function field(form,name,type,options={}){const l=el('label',name);if(type==='date'){const input=directDateInput(l,options);form.append(l);return input;}const input=el(type==='textarea'?'textarea':'input',null,type==='textarea'?options:{type,...options});l.append(input);form.append(l);return input;}
+
 function passwordControl(input,isNew){
  const helper=el('small',isNew?'Password must be at least 12 characters.':'New passwords must be at least 12 characters. Enter your existing password to sign in.',{class:'btd-password-help'});
  const id='password-help';helper.id=id;input.setAttribute('aria-describedby',id);
@@ -45,15 +80,29 @@ function renderAuth(mode='signin',initialEmail=''){clear(); const signup=mode===
 function signout(){epoch++;clear();say('Signing out…');client.auth.signOut({scope:'local'}).then(({error})=>{if(error){say('Sign out could not be confirmed; close this tab on a shared device.');return;}boot();});}
 function addAccount(){account.append(button('Sign out',signout,'secondary'));}
 function renderRecovery(){clear();const p=panel('Choose a new password','Use a new, unique password.');const {form,submit}=formFor(p,'Update password',async mark=>{if(pw.value.length<12)throw Error('Password must be at least 12 characters.');const {error}=await client.auth.updateUser({password:pw.value});pw.value='';if(error)throw Error('Password update unsuccessful. Restart recovery.');if(!valid(mark))return;recovery=false;await client.auth.signOut({scope:'local'});await boot();say('Password updated. Sign in with your new password.');});const pw=field(form,'New password','password',{required:true,minlength:12,maxlength:128,autocomplete:'new-password'});passwordControl(pw,true);submit();}
-function renderClaim(){clear();addAccount();const p=panel('Activate your gift','Enter the one-time code handwritten on your card and your loved one’s name. Your Signature gift includes 500 MB and the first year of preservation from activation. Your physical keepsake will be linked later.');
- const {form,submit}=formFor(p,'Activate memorial',async mark=>{
+const QA_DRAFT_NAME='TEST — Keepsake setup in progress';
+const keepsakeKinds=['remembrance','living'];
+const kindNames={remembrance:'In memory of someone',living:'Living Legacy'};
+const onboardingKinds=new Map();
+async function getOnboardingKind(id){const {data,error}=await client.rpc('btd_onboarding_get_kind',{p_mid:id});if(error)throw Error('Could not load keepsake type. Please try again.');return keepsakeKinds.includes(data)?data:null;}
+async function setOnboardingKind(id,kind){const {data,error}=await client.rpc('btd_onboarding_set_kind',{p_mid:id,p_kind:kind});if(error||data!==true)throw Error('Could not save this keepsake type. A Living Legacy cannot have a date of passing.');onboardingKinds.set(id,kind);return kind;}
+function kindChoices(parent,selected,handler){
+ const group=el('div',null,{class:'btd-kind-choices','aria-label':'Choose keepsake type'});
+ for(const [kind,title,desc] of [['remembrance','In memory of someone','Honor a loved one who has passed away.'],['living','Living Legacy','Preserve your own life story, or the story of someone still living.']]){
+ const b=button('',()=>handler(kind),'secondary btd-kind-choice');b.setAttribute('aria-pressed',String(selected===kind));b.append(el('strong',title),el('span',desc));group.append(b);
+ }parent.append(group);
+}
+function renderClaim(kind=null){clear();addAccount();
+ if(!keepsakeKinds.includes(kind)){document.querySelector('.hero h1').textContent='Your keepsake';const p=panel('Who is this keepsake for?','Choose the experience that fits your story. You can add names and dates in Quick Start after activation.');kindChoices(p,null,renderClaim);p.append(el('p','Both choices start private. Your memories are published only when you choose.',{class:'muted'}));return;}
+ const p=panel('Activate your keepsake','Enter the one-time code handwritten on your card. Your Signature gift includes 500 MB and the first year of preservation from activation. After activation, Quick Start will ask for the person’s name and dates.');p.append(el('p',kindNames[kind],{class:'btd-kind-selected'}),button('Change keepsake type',()=>renderClaim(),'secondary'));
+
+ const {form,submit}=formFor(p,'Activate keepsake',async mark=>{
   const a={backup_acknowledged:backup.checked,terms_accepted:checks.terms.checked,privacy_acknowledged:checks.privacy.checked,preservation_accepted:checks.preservation.checked,liability_accepted:checks.liability.checked};
   for(const k of ['terms','privacy','preservation','liability'])a[k+'_version']=policy[k].version;
-  const cleaned=normalizeActivationCode(code.value);if(!/^[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{16}$/.test(cleaned))throw Error('Enter all 16 letters and numbers from your activation card. Dashes and spaces are optional.');const result=await rpc('claim',{p_code:cleaned,p_name:name.value.trim(),p_agreements:a});code.value='';
-  if(!valid(mark))return;if(!result?.success)throw Error('Gift activation is unavailable. Verify the code, confirm your purchase with Beyond the Dates and try again later.');say('Your private memorial is ready.');quickStartNew.add(result.memorial_id);await showMemorial(result.memorial_id);
+  const cleaned=normalizeActivationCode(code.value);if(!/^[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{16}$/.test(cleaned))throw Error('Enter all 16 letters and numbers from your activation card. Dashes and spaces are optional.');const {data:result,error:claimError}=await client.rpc('btd_onboarding_claim',{p_code:cleaned,p_kind:kind,p_agreements:a});if(claimError)throw Error('Unable to activate your keepsake. Please try again.');code.value='';
+  if(!valid(mark))return;if(!result?.success)throw Error('Gift activation is unavailable. Verify the code, confirm your purchase with Beyond the Dates and try again later.');say('Your private keepsake is ready.');onboardingKinds.set(result.memorial_id,kind);quickStartNew.add(result.memorial_id);await showMemorial(result.memorial_id);
  });
  const code=field(form,'Private activation code','text',{maxlength:48,autocomplete:'off',autocapitalize:'characters',spellcheck:'false',required:true});const codeHelp=el('small','Enter the 16 letters and numbers on your card. Dashes and spaces are optional.',{class:'btd-password-help',id:'activation-code-help'});code.setAttribute('aria-describedby','activation-code-help');code.parentElement.append(codeHelp);
- const name=field(form,'Name of your loved one','text',{maxlength:200,required:true,autocomplete:'off'});
  const checks=policyList(form,true);const backup=check(form,'I understand that Beyond the Dates should not be the only copy of irreplaceable photos, videos, recordings and memories. I should keep independent copies of my originals. The same-provider recovery copy is not an independent disaster backup. This acknowledgment is not a waiver of my rights.');submit();
 }
 function formatBytes(bytes){return (Number(bytes||0)/1048576).toFixed(1)+' MB';}
@@ -273,6 +322,10 @@ showMemorial=async function(id){
  header.classList.add('btd-owner-head');
  const publicLink=publication?.querySelector('a[href*="?device="]');
  const name=header.querySelector('h2')?.textContent||'Your memorial';
+ let mode=onboardingKinds.get(id);try{if(!mode){mode=await getOnboardingKind(id);if(mode)onboardingKinds.set(id,mode);}}catch{}if(!valid(current))return;
+ if(mode==='living'){const birthDeath=[...story.querySelectorAll('label')].find(l=>l.firstChild?.textContent==='Date of passing');if(birthDeath){birthDeath.hidden=true;birthDeath.style.display='none';}const h1=document.querySelector('.hero h1');if(h1)h1.textContent='Living Legacy dashboard';}
+ if(name===QA_DRAFT_NAME){header.querySelector('h2').textContent='Your keepsake setup';quickStartNew.add(id);}
+
  const actions=el('div',null,{class:'actions'});const returnBtn=[...header.querySelectorAll('button')].find(b=>b.textContent==='Your memorials');
  if(publicLink){actions.append(el('a','View Public Memorial',{href:publicLink.href,target:'_blank',rel:'noopener noreferrer'}));}
  if(returnBtn)actions.append(returnBtn);header.append(actions);
@@ -792,7 +845,7 @@ async function openOwnerQuickStart(id,current,select,overview){
  dialog.append(heading,el('p','Loading saved memorial…'));
  if(!dialog.showModal){dialog.remove();say('Your browser cannot open the guide. Use the dashboard sections below.');return;}
  dialog.showModal();
- let saved,step=quickStartPosition(id),working=false,disposed=false,dirty=()=>false,cleanup=()=>{},persisted=false;
+ let saved,kind=null,step=quickStartPosition(id),working=false,disposed=false,dirty=()=>false,cleanup=()=>{},persisted=false;
  if(step===6)step=0;
  let feedback=null;
  const active=()=>!disposed&&valid(current)&&dialog.isConnected;
@@ -829,17 +882,18 @@ async function openOwnerQuickStart(id,current,select,overview){
   if(!active())return;cleanup();cleanup=()=>{};dirty=()=>false;dialog.replaceChildren();
   const top=el('div',null,{class:'btd-quick-top'});top.append(el('span','Step '+(step+1)+' of 6 · '+quickStartSteps[step]),stepButton('Close',()=>close(),'secondary btd-quick-close'));dialog.append(top);
   const progress=el('progress',null,{max:'6',value:String(step+1),'aria-label':'Quick Start progress'});dialog.append(progress);
-  const titles=['Whose life are you remembering?','Tell a little of their story','Add a favorite photograph','Save a special video','Preserve a voice memory','Review your memories'];
+  const titles=[kind==='living'?'Whose life story are you preserving?':'Whose life are you remembering?','Tell a little of their story','Add a favorite photograph','Save a special video','Preserve a voice memory','Review your memories'];
   const h=el('h2',titles[step],{id:'btd-quick-title',tabindex:'-1'});dialog.append(h);
   const body=el('div',null,{class:'btd-quick-body'}),actions=el('div',null,{class:'btd-quick-actions'}),foot=el('div',null,{class:'btd-quick-foot'});
   dialog.append(body,actions,foot);feedback=el('p','',{class:'btd-quick-status',role:'status','aria-live':'polite'});body.append(feedback);
   const add=(...nodes)=>feedback.before(...nodes);
+  if(!kind){h.textContent='Who is this keepsake for?';add(el('p','Choose the experience that fits your story.'));const choices=el('div');add(choices);kindChoices(choices,null,k=>task(async()=>{kind=await setOnboardingKind(id,k);persisted=true;advance(0);}));foot.append(stepButton('Save & exit',()=>close(false,true),'secondary'));return;}
   if(step===0||step===1){
    const form=el('div',null,{class:'btd-quick-fields'});let fields={};
-   if(step===0){add(el('p','Use the name you want displayed on the memorial. Dates are optional.'));const n=field(form,'Full name','text',{maxlength:200,required:true,autocomplete:'off'});n.value=saved.full_name||'';const birth=field(form,'Birth date (optional)','date');birth.value=saved.birth_date||'';const death=field(form,'Date of passing (optional)','date');death.value=saved.death_date||'';fields={full_name:n,birth_date:birth,death_date:death};}
+   if(step===0){add(el('p','Use the name you want displayed on this keepsake. Dates are optional.'));const n=field(form,'Full name','text',{maxlength:200,required:true,autocomplete:'off'});n.value=saved.full_name===QA_DRAFT_NAME?'':(saved.full_name||'');const birth=field(form,'Birth date (optional)','date');birth.value=saved.birth_date||'';fields={full_name:n,birth_date:birth};if(kind!=='living'){const death=field(form,'Date of passing (optional)','date');death.value=saved.death_date||'';fields.death_date=death;}else add(el('p','This is a Living Legacy. No date of passing is needed.',{class:'muted'}));}
    else{add(el('p','What made them special? Write a few sentences about their life, their family, what they loved, or a favorite memory. You can always add more later.'),el('p','Example: “Granddaddy always saved me a seat on the front porch. I can still hear him laughing before he got to the end of a story.”',{class:'btd-quick-example'}));const b=field(form,'Life story','textarea',{rows:7,maxlength:50000});b.value=saved.biography||'';fields={biography:b};add(el('p','You can also tap your keyboard’s microphone to dictate, then review the words before saving.',{class:'muted'}));}
    add(form);dirty=()=>Object.entries(fields).some(([k,v])=>v.value!==(saved[k]||''));
-   const commit=async(exit=false)=>{const values=Object.fromEntries(Object.entries(fields).map(([k,v])=>[k,v.value.trim()||null]));if(step===0&&!values.full_name){status('Please enter a name.',true);return;}if(step===1&&!values.biography&&saved.biography){status('To keep the existing story, choose Keep current story. To deliberately clear it, use Life Story in the dashboard.',true);return;}if(dirty())await saveStory(values);if(exit){const next=Math.min(step+1,5);quickStartRemember(id,next);step=next;working=false;await close(false,true);}else advance(step+1);};
+   const commit=async(exit=false)=>{if(Object.values(fields).some(v=>!v.checkValidity())){Object.values(fields).find(v=>!v.checkValidity())?.reportValidity();status('Check the highlighted field before continuing.',true);return;}const values=Object.fromEntries(Object.entries(fields).map(([k,v])=>[k,v.value.trim()||null]));if(step===0&&(!values.full_name||values.full_name===QA_DRAFT_NAME)){status('Please enter a name.',true);return;}if(step===1&&!values.biography&&saved.biography){status('To keep the existing story, choose Keep current story. To deliberately clear it, use Life Story in the dashboard.',true);return;}if(dirty())await saveStory(values);if(exit){const next=Math.min(step+1,5);quickStartRemember(id,next);step=next;working=false;await close(false,true);}else advance(step+1);};
    actions.append(stepButton('Save and continue',()=>task(()=>commit())));
    if(step===1)actions.append(stepButton(saved.biography?'Keep current story':'Skip for now',()=>{if(dirty()&&!confirm('Continue without saving these edits?'))return;advance(step+1);},'secondary'));
    foot.append(stepButton('Save & exit',()=>task(()=>commit(true)),'secondary'));
@@ -885,5 +939,5 @@ async function openOwnerQuickStart(id,current,select,overview){
   if(step>0)foot.prepend(stepButton('Back',back,'secondary'));
   h.focus({preventScroll:true});dialog.scrollTop=0;
  }
- try{saved=await read();draw();}catch(e){dialog.replaceChildren(el('h2','Quick Start unavailable'),el('p','Could not load your saved memorial. Close and try again.'),button('Close',()=>close(false,true),'secondary'));}
+ try{saved=await read();kind=onboardingKinds.get(id)||await getOnboardingKind(id);if(kind)onboardingKinds.set(id,kind);if(!kind||saved.full_name===QA_DRAFT_NAME)step=0;draw();}catch(e){dialog.replaceChildren(el('h2','Quick Start unavailable'),el('p','Could not load your saved memorial. Close and try again.'),button('Close',()=>close(false,true),'secondary'));}
 }
