@@ -178,8 +178,21 @@ async function showMemorial(id){const mark=epoch;const life=await rpc('preservat
  const entries=d.entries||[];
  for(const [kind,title,labelText] of [['timeline','Timeline','Milestone'],['family','Family','Family member'],['memory','Written memories','Memory title']]){
   const p=panel(title);for(const e of entries.filter(e=>e.kind===kind)){const row=el('div',null,{class:'row'});row.append(el('strong',e.title),el('p',[displayTypedDate(e.event_date),e.details].filter(Boolean).join(' · ')));row.append(button('Edit',()=>{entryId=e.id;entryTitle.value=e.title;entryDetails.value=e.details||'';if(dt)dt.value=e.event_date||'';cancel.hidden=false;entryTitle.focus();},'secondary'),button('Remove',()=>{if(!confirm('Remove this entry?'))return;run(async mark=>{await rpc('remove_entry',{p_memorial:id,p_id:e.id});if(valid(mark)){await showMemorial(id);say(kind==='family'?'Family member removed from saved entries. Review and publish the updated public family tree.':'Entry removed.');}});},'secondary'));p.append(row);}
-  let entryId=null;const ef=formFor(p,'Save '+labelText.toLowerCase(),async mark=>{await rpc('save_entry',{p_memorial:id,p_id:entryId,p_kind:kind,p_title:entryTitle.value,p_details:entryDetails.value,p_event_date:dt?.value||null});if(valid(mark)){await showMemorial(id);say(kind==='family'?'Family member saved. Review the public family tree to publish your changes.':'Entry saved.');}});
-  const entryTitle=field(ef.form,labelText,'text',{required:true,maxlength:200});let dt;if(kind==='timeline')dt=field(ef.form,'Date (optional)','date');const entryDetails=field(ef.form,kind==='family'?'Relationship / details':'Details','textarea',{rows:3,maxlength:10000});ef.submit();const cancel=button('Cancel editing',()=>{entryId=null;ef.form.reset();cancel.hidden=true;const heading=ef.form.querySelector('h3');if(heading)heading.textContent='Add '+labelText.toLowerCase();},'secondary');cancel.hidden=true;ef.form.append(cancel);
+  let entryId=null;
+  const ef=formFor(p,'Save '+labelText.toLowerCase(),async mark=>{
+   const when=dt?.value||null;
+   const result=await rpc('save_entry',{p_memorial:id,p_id:entryId,p_kind:kind,p_title:entryTitle.value,p_details:entryDetails.value,p_event_date:when});
+   if(!valid(mark))return;
+   if(kind==='timeline'&&result?.saved!==true)throw Error('We couldn’t confirm that save. Check your saved milestones before trying again.');
+   await showMemorial(id);
+   if(!valid(mark))return;
+   if(kind==='timeline'){
+    say('Milestone '+(entryId?'updated':'saved')+(when?' for '+displayTypedDate(when):'')+'. Add another or tap Review and publish timeline. Visitors won’t see this change until you publish.');
+    return;
+   }
+   say(kind==='family'?'Family member saved. Review the public family tree to publish your changes.':'Entry saved.');
+  });
+  const entryTitle=field(ef.form,labelText,'text',{required:true,maxlength:200});let dt;if(kind==='timeline')dt=field(ef.form,'Date (optional)','date');const entryDetails=field(ef.form,kind==='family'?'Relationship / details':'Details','textarea',{rows:3,maxlength:10000});ef.submit();const cancel=button('Cancel editing',()=>{entryId=null;ef.form.reset();cancel.hidden=true;const heading=ef.form.querySelector('h3');if(heading)heading.textContent='Add '+labelText.toLowerCase();if(kind==='timeline')ef.form.querySelector('.btd-milestone-hint').textContent=milestoneHint;},'secondary');cancel.hidden=true;ef.form.append(cancel);
  }
  const media=panel('Photos, videos and voice recordings','Upload individual files up to 50 MB. Keep backup copies of your originals.');
  const mf=formFor(media,'Upload file',async mark=>{
@@ -246,6 +259,7 @@ showMemorial=async function(id){
   const box=(label,selected,parent)=>{const l=el('label',null,{class:'check'});const x=el('input',null,{type:'checkbox'});x.checked=!!selected;l.append(x,el('span',label));parent.append(l);return x;};
   const includeStory=box('Include saved life story',pub.include_story,choices);
   const includeTimeline=box('Include saved timeline',pub.include_timeline,choices);
+  if(catalog.milestones)choices.append(el('p','Check this box to publish '+(catalog.milestones===1?'your saved milestone':'all '+catalog.milestones+' saved milestones')+'. Review dates and details in Timeline first.',{class:'muted'}));
   if(!catalog.milestones)choices.append(el('p','No milestones saved yet. Add your first one in Timeline.',{class:'muted'}));
   const datesVisible=box(isLiving(id)?'Show birth date':'Show birth and passing dates',design.show_dates!==false,choices);
   choices.append(el('h3','Choose photos to share'));
@@ -584,12 +598,18 @@ showMemorial=async function(id){
  const entryPanel=(p,title,filterLabel)=>{
   const form=p?.querySelector('form');if(!form)return;
   const heading=el('h3','Add '+title);form.prepend(heading);
+  if(p===timeline){
+   const hint=el('p',milestoneHint,{class:'btd-milestone-hint',id:'btd-milestone-hint'});
+   heading.after(hint,timelineGuide());
+   form.querySelector('input')?.setAttribute('aria-describedby',hint.id);
+  }
   form.classList.add('btd-entry-form');p.querySelector('h2').after(form);
   const savedRows=[...p.querySelectorAll(':scope > .row')];
+  if(p===timeline&&savedRows.length)p.append(el('h3','Saved milestones ('+savedRows.length+')',{class:'btd-saved-milestones'}));
   if(savedRows.length){
    const label=el('label',filterLabel);const input=el('input',null,{type:'search',placeholder:'Search saved entries'});label.append(input);p.append(label);
    const list=el('div',null,{class:'btd-entry-list'});p.append(list);
-   for(const row of savedRows){list.append(row);const edit=[...row.querySelectorAll('button')].find(b=>b.textContent==='Edit');if(edit)edit.addEventListener('click',()=>{heading.textContent='Edit '+title;form.scrollIntoView({block:'start',behavior:'smooth'});});}
+   for(const row of savedRows){list.append(row);const edit=[...row.querySelectorAll('button')].find(b=>b.textContent==='Edit');if(edit)edit.addEventListener('click',()=>{heading.textContent='Edit '+title;if(p===timeline)form.querySelector('.btd-milestone-hint').textContent='Tap Save milestone to update this event. Cancel editing to add a different event.';form.scrollIntoView({block:'start',behavior:'smooth'});});}
    input.addEventListener('input',()=>{for(const row of savedRows)row.hidden=!row.textContent.toLowerCase().includes(input.value.trim().toLowerCase());});
   }
  };
@@ -1235,6 +1255,7 @@ if('serviceWorker' in navigator)navigator.serviceWorker.register('/qa-worker.js'
 /* Beyond the Dates: guided owner setup. The only local state is the setup step;
    content is saved through the same authenticated production owner endpoints. */
 const quickStartNew=new Set();
+const milestoneHint='Add one milestone at a time. Tap Save milestone after each event, then use the blank form for the next one.';
 const quickStartSteps=['Name','Life Story','Photographs','Video','Voice Recording','Review'];
 function quickStartKey(id){return 'btd-quick-start-v1:'+id;}
 function quickStartPosition(id){try{const n=localStorage.getItem(quickStartKey(id));if(n==='complete')return 6;return /^[0-5]$/.test(n||'')?Number(n):0;}catch{return 0;}}
@@ -1245,7 +1266,7 @@ function quickStartLaunch(overview,id,current,select){
  box.append(el('h2','Quick Start'),el('p','Start with one memory. We’ll guide you through the name, life story, photographs, video and voice recording. Save as you go, and return whenever you’re ready.'));
  const pos=quickStartPosition(id);
  const launch=button(pos>0&&pos<6?'Continue Quick Start':'Open Quick Start',()=>openOwnerQuickStart(id,current,select,overview),'btd-quick-launch');
- box.append(launch);overview.prepend(box);
+ box.append(launch,timelineGuide(()=>{if(valid(current)&&overview.isConnected)select('timeline');}));overview.prepend(box);
  if(quickStartNew.delete(id)){const go=()=>{if(valid(current)&&overview.isConnected)openOwnerQuickStart(id,current,select,overview);};setTimeout(go,0);}
 }
 async function ownerUploadFile(id,f,expectedKind=null,onProgress=say){
@@ -1390,6 +1411,7 @@ async function openOwnerQuickStart(id,current,select,overview){
    const values=[saved.full_name,lifeDates(saved),saved.biography?(saved.biography.length>200?saved.biography.slice(0,200)+'…':saved.biography):'Not added yet'];
    for(const [label,value,n] of [[kind==='living'?'Name and birth date':'Name and dates',values.slice(0,2).filter(Boolean).join(' · '),0],['Life story',values[2],1],['Photographs',(saved.media||[]).filter(x=>x.kind==='photo').length+' saved',2],['Video',(saved.media||[]).filter(x=>x.kind==='video').length+' saved',3],['Voice recordings',(saved.media||[]).filter(x=>x.kind==='audio').length+' saved',4]]){const row=el('div',null,{class:'btd-quick-review-row'});row.append(el('strong',label),el('p',value),stepButton('Edit',()=>advance(n),'secondary'));add(row);}
    add(el('h3','Continue personalizing'),el('p',kind==='living'?'Add a timeline, family tree and header design. Review privacy and phone notifications in the dashboard.':'Add a timeline, family tree, resting place and header design. Review privacy and phone notifications in the dashboard.'));
+   add(timelineGuide(()=>moveTo('Timeline')));
    actions.append(stepButton('Finish Quick Start',()=>close(true,true)),stepButton('Review publication settings',()=>moveTo('Publish & Design'),'secondary'));
    foot.append(stepButton('Save & exit',()=>close(false,true),'secondary'));
   }
@@ -1397,4 +1419,23 @@ async function openOwnerQuickStart(id,current,select,overview){
   h.focus({preventScroll:true});dialog.scrollTop=0;
  }
  try{saved=await read();kind=onboardingKinds.get(id)||await getOnboardingKind(id);if(kind)onboardingKinds.set(id,kind);if(!kind||saved.full_name===QA_DRAFT_NAME)step=0;draw();}catch(e){dialog.replaceChildren(el('h2','Quick Start unavailable'),el('p','Could not load your saved memorial. Close and try again.'),button('Close',()=>close(false,true),'secondary'));}
+}
+
+// One read-only example for Timeline, Quick Start and its final review.
+function timelineGuide(openTimeline){
+ const guide=el('details',null,{class:'btd-timeline-guide'});
+ guide.append(el('summary',openTimeline?'How to build your timeline':'See a milestone example'));
+ const body=el('div');
+ body.append(el('p','A milestone is one moment in a life. Add one milestone at a time, in any order. The timeline puts dated events in order for you.'));
+ const example=el('dl',null,{class:'btd-milestone-example'});
+ for(const [label,value] of [
+  ['Milestone','First fishing trip'],
+  ['Date (optional)','06/12/1998'],
+  ['Details','Grandpa helped me reel in my first bluegill. We talked about that little fish all the way home.']
+ ])example.append(el('dt',label),el('dd',value));
+ body.append(el('strong','Example'),example,
+  el('p','Tap Save milestone. Your event appears under Saved milestones. Use the blank form to add the next one.'),
+  el('p','Saving keeps changes private. To share all saved milestones, open Publish & Design, check Include saved timeline, review your choices and publish.'));
+ if(openTimeline)body.append(button('Open Timeline',openTimeline,'secondary'));
+ guide.append(body);return guide;
 }
