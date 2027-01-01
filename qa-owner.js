@@ -196,7 +196,11 @@ async function showMemorial(id){const mark=epoch;const life=await rpc('preservat
  }
  const media=panel('Photos, videos and voice recordings','Upload individual files up to 50 MB. Keep backup copies of your originals.');
  const mf=formFor(media,'Upload file',async mark=>{
-  await ownerUploadFile(id,file.files?.[0],null,say);if(valid(mark)){await showMemorial(id);say('File uploaded and saved.');}
+  const selected=file.files?.[0];file.disabled=true;
+  try{await ownerUploadFile(id,selected,null,say);}
+  finally{file.disabled=false;}
+  file.value='';
+  await refreshAfterContribution(mark,()=>showMemorial(id),'File uploaded and saved privately.');
  });
  const file=field(mf.form,'Choose file','file',{required:true,accept:'image/jpeg,image/png,image/webp,image/heic,image/heif,image/gif,video/mp4,video/quicktime,video/webm,audio/mpeg,audio/mp4,audio/wav,audio/aac,audio/ogg,audio/webm,.heic,.heif,.mov,.m4a'});mf.submit();
  renderMediaFiles(media,d,mark);
@@ -901,6 +905,29 @@ function renderCollabSubmissions(p,items,id,reviewer,refresh,current){
  for(const item of pending)p.append(rowFor(item));
  if(older.length){const details=el('details');details.append(el('summary','Submission history ('+older.length+')'));for(const item of older)details.append(rowFor(item));p.append(details);}
 }
+// A POST may have committed even if its response never reached this screen.
+// Keep the selection for recovery. Only retry an uncertain POST after review.
+const unconfirmedMedia=new WeakSet();
+async function sendSelectedFile(endpoint,options,where){
+ const file=options.body;
+ options.headers['x-file-bytes']=String(file.size);
+ const warning='We couldn’t confirm the upload. Check '+where+' before trying again to avoid a duplicate. If you’re unsure, contact support.';
+ if(unconfirmedMedia.has(file)&&!confirm('This file may already be saved. Have you checked '+where+' and confirmed it is missing? Choose OK to send it again.'))throw Error(warning);
+ const uncertain=()=>{unconfirmedMedia.add(file);return Error(warning);};
+ let response,result;
+ try{response=await fetch(API+'/functions/v1/'+endpoint,options);}
+ catch{throw uncertain();}
+ if(response.status===413)throw Error('Choose a smaller file. The individual-file limit is 50 MB.');
+ try{result=await response.json();}catch{throw uncertain();}
+ if(!response.ok){
+  if(response.status>=500||response.status===408)throw uncertain();
+  if(result?.error==='Upload interrupted')throw Error('Upload interrupted. Reconnect, then try the selected file again.');
+  throw Error(result?.error||'Could not upload this file. Check the file and your connection.');
+ }
+ if(result?.saved!==true||typeof result.id!=='string'||!result.id.trim())throw uncertain();
+ unconfirmedMedia.delete(file);
+ return result;
+}
 async function uploadFamilyFile(id,file){
  if(!file||file.size<1||file.size>50*1048576)throw Error('Choose one file up to 50 MB.');
  let mime=(file.type||'').toLowerCase();const extensions={jpg:'image/jpeg',jpeg:'image/jpeg',png:'image/png',gif:'image/gif',webp:'image/webp',heic:'image/heic',heif:'image/heif',mov:'video/quicktime',mp4:'video/mp4',webm:'video/webm',m4a:'audio/mp4',wav:'audio/wav',mp3:'audio/mpeg',aac:'audio/aac',ogg:'audio/ogg'};
@@ -908,9 +935,7 @@ async function uploadFamilyFile(id,file){
  const kind=mime.startsWith('image/')?'photo':mime.startsWith('video/')?'video':mime.startsWith('audio/')?'audio':null;if(!kind)throw Error('Choose a supported photo, video or audio file.');
  const {data,error}=await client.auth.getSession();if(error||!data.session)throw Error('Sign in again.');
  say('Submitting file… keep this screen open.');
- const r=await fetch(API+'/functions/v1/pilot-collab-media',{method:'POST',headers:{authorization:'Bearer '+data.session.access_token,apikey:KEY,'content-type':mime,'x-memorial-id':id,'x-media-kind':kind,'x-file-label':encodeURIComponent(file.name.slice(0,150))},body:file});
- let json;try{json=await r.json();}catch{throw Error('File submission could not be confirmed. Contact support before retrying.');}
- if(!r.ok||!json.saved)throw Error(json.error||'File submission could not be confirmed.');
+ return sendSelectedFile('pilot-collab-media',{method:'POST',headers:{authorization:'Bearer '+data.session.access_token,apikey:KEY,'content-type':mime,'x-memorial-id':id,'x-media-kind':kind,'x-file-label':encodeURIComponent(file.name.slice(0,150))},body:file},'Your submissions on the refreshed shared memorial');
 }
 async function showCollaborator(id){
  const mark=epoch,d=await collabCall('dashboard',{p_mid:id});if(!valid(mark)||!d)return;
@@ -923,7 +948,11 @@ async function showCollaborator(id){
  const title=field(sf.form,'Title or name','text',{required:true,maxlength:200});
  const date=field(sf.form,'Milestone date (optional)','date');const showDate=()=>{date.disabled=date.parentElement.hidden=kind.value!=='timeline';};kind.addEventListener('change',showDate);showDate();
  const details=field(sf.form,'Details','textarea',{maxlength:10000,rows:4});sf.submit();
- const mf=formFor(add,'Submit photo, video or recording',async m=>{await uploadFamilyFile(id,file.files?.[0]);await refreshAfterContribution(m,()=>showCollaborator(id),'File submitted for private review.');});
+ const mf=formFor(add,'Submit photo, video or recording',async m=>{
+  const selected=file.files?.[0];file.disabled=true;
+  try{await uploadFamilyFile(id,selected);}finally{file.disabled=false;}
+  file.value='';
+  await refreshAfterContribution(m,()=>showCollaborator(id),'File submitted for private review.');});
  const file=field(mf.form,'Choose file (up to 50 MB)','file',{required:true,accept:'image/*,video/*,audio/*,.m4a,.heic,.heif,.mov'});
  mf.form.append(el('small','Choose a JPG or JPEG if you want the owner to be able to publish a photo. Other supported photo formats remain private.',{class:'muted'}));
  mf.submit();
@@ -1725,7 +1754,8 @@ function privateGallery(container,mark,files,details=[],inPreview=false,galleryP
      if(!alive())return finish(null);
      const {data,error}=await client.storage.from('memorial-media').download(item.path);
      if(!alive())return finish(null);
-     if(error||!data)throw Error();
+     // Never offer a partial file as the original, even on a successful response.
+     if(error||!data?.size||(item.bytes!=null&&data.size!==Number(item.bytes)))throw Error();
      entry.url=URL.createObjectURL(data);finish(entry.url);
     }catch{cache.delete(item.path);finish(null);}
     finally{active--;pump();}
@@ -1765,6 +1795,11 @@ function privateGallery(container,mark,files,details=[],inPreview=false,galleryP
   if(photos.length>1){
    controls.append(button('Previous',()=>show(index-1),'secondary'),button('Next',()=>show(index+1),'secondary'));
    photo.addEventListener('pointerdown',e=>{touch=e.isPrimary&&e.pointerType!=='mouse'?e:null;});
+   photo.addEventListener('touchmove',e=>{
+    if(!touch||e.touches.length!==1||!e.cancelable)return;
+    const dx=e.touches[0].clientX-touch.clientX,dy=e.touches[0].clientY-touch.clientY;
+    if(Math.abs(dx)>12&&Math.abs(dx)>Math.abs(dy)*1.35)e.preventDefault();
+   },{passive:false});
    photo.addEventListener('pointercancel',()=>{touch=null;});
    photo.addEventListener('pointerup',e=>{const t=touch;touch=null;if(!t||t.pointerId!==e.pointerId)return;const dx=e.clientX-t.clientX,dy=e.clientY-t.clientY;if(Math.abs(dx)>45&&Math.abs(dx)>Math.abs(dy)*1.35)show(index+(dx<0?1:-1));});
    box.addEventListener('keydown',e=>{if(e.key==='ArrowRight'||e.key==='ArrowLeft'){e.preventDefault();show(index+(e.key==='ArrowRight'?1:-1));}});
@@ -2034,11 +2069,7 @@ async function ownerUploadFile(id,f,expectedKind=null,onProgress=say){
  if(!kind||expectedKind&&kind!==expectedKind)throw Error('Choose a supported '+(expectedKind==='photo'?'photo':expectedKind==='audio'?'audio recording':expectedKind==='video'?'video':'photo, video or audio file')+'.');
  const {data,error}=await client.auth.getSession();if(error||!data.session)throw Error('Sign in again.');
  onProgress('Uploading… keep this screen open.');
- const response=await fetch(API+'/functions/v1/private-gift-media',{method:'POST',headers:{authorization:'Bearer '+data.session.access_token,apikey:KEY,'content-type':mime,'x-memorial-id':id,'x-media-kind':kind,'x-file-label':encodeURIComponent((f.name||'Memory').slice(0,150))},body:f});
- if(response.status===413)throw Error('Choose a smaller file. The individual-file limit is 50 MB.');
- let result;try{result=await response.json();}catch{throw Error('Upload could not be confirmed. Check Photos & Media before trying again.');}
- if(!response.ok||!result.saved)throw Error(result.error||'Upload could not be confirmed. Check Photos & Media before trying again.');
- return result;
+ return sendSelectedFile('private-gift-media',{method:'POST',headers:{authorization:'Bearer '+data.session.access_token,apikey:KEY,'content-type':mime,'x-memorial-id':id,'x-media-kind':kind,'x-file-label':encodeURIComponent((f.name||'Memory').slice(0,150))},body:f},'Photos & Media on the refreshed dashboard');
 }
 async function openOwnerQuickStart(id,current,select,overview){
  if(!valid(current)||!overview.isConnected||overview.querySelector('.btd-quick-dialog'))return;
@@ -2060,7 +2091,10 @@ async function openOwnerQuickStart(id,current,select,overview){
   if(!force&&dirty()&&!confirm('Leave this step without saving? Your earlier saves will stay.'))return;
   if(done)quickStartRemember(id,'complete');else quickStartRemember(id,step);
   disposed=true;cleanup();observer.disconnect();window.removeEventListener('pagehide',dispose);dialog.close();dialog.remove();
-  if(persisted&&valid(current)){memorialSections.set(id,'home');await showMemorial(id);say(done?'Quick Start complete. Your saved changes are private until you publish.':'Progress saved. Continue Quick Start whenever you’re ready.');}
+  if(persisted&&valid(current)){
+   memorialSections.set(id,'home');
+   await refreshAfterContribution(current,()=>showMemorial(id),done?'Quick Start complete. Your saved changes are private until you publish.':'Progress saved. Continue Quick Start whenever you’re ready.');
+  }
   else if(valid(current)){const launch=overview.querySelector('.btd-quick-launch');if(launch)launch.textContent=done?'Open Quick Start':step>0?'Continue Quick Start':'Open Quick Start';if(done)say('Quick Start complete.');}
   if(returnToTop&&valid(current))dashboardTop(current);
  };
@@ -2158,7 +2192,24 @@ async function openOwnerQuickStart(id,current,select,overview){
      }catch(e){stopTracks();acquiring=false;if(active()&&stamp===generation){start.disabled=false;pick.disabled=false;stop.hidden=true;status('Could not use the microphone. Allow access in browser settings or choose an existing voice memo.',true);}}
     },'secondary');add(start,stop);
    }else if(kind==='audio')add(el('p','If recording is unavailable, use your phone’s Voice Memos app and choose the saved file above.',{class:'muted'}));
-   const saveFile=async(next=false)=>{if(recording||acquiring){status('Stop the recording first.',true);return;}if(!pending){status('Choose a file or skip this step.',true);return;}await ownerUploadFile(id,pending,kind,status);persisted=true;resetPreview();saved=await read();tally.textContent=(saved.media||[]).filter(x=>x.kind===kind).length+' saved '+label+'(s)';status('Saved privately. You can add another or continue.');if(next)advance(step+1);};
+   const saveFile=async(next=false)=>{
+    if(recording||acquiring){status('Stop the recording first.',true);return;}
+    if(!pending){status('Choose a file or skip this step.',true);return;}
+    pick.disabled=true;
+    try{await ownerUploadFile(id,pending,kind,status);}
+    finally{pick.disabled=false;}
+    persisted=true;resetPreview();
+    try{saved=await read();}
+    catch{
+     if(active()){
+      tally.textContent='Saved privately. Reopen the dashboard for an updated count.';
+      status('Saved privately. The list could not refresh. You don’t need to upload this file again.');
+     }
+     return;
+    }
+    tally.textContent=(saved.media||[]).filter(x=>x.kind===kind).length+' saved '+label+'(s)';
+    status('Saved privately. You can add another or continue.');if(next)advance(step+1);
+   };
    actions.append(stepButton('Save '+label,()=>task(()=>saveFile(false))),stepButton('Continue',()=>{if(recording||acquiring){status('Stop the recording first.',true);return;}if(pending){if(!confirm('Save this file and continue?'))return;task(()=>saveFile(true));}else advance(step+1);},'secondary'),stepButton('Skip for now',()=>{if(dirty()&&!confirm('Discard the unsaved file and continue?'))return;advance(step+1);},'secondary'));
    foot.append(stepButton('Save & exit',()=>{if(recording||acquiring){status('Stop the recording first.',true);return;}if(!pending){close(false,true);return;}task(async()=>{await saveFile(false);working=false;await close(false,true);});},'secondary'));
   }else{
