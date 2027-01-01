@@ -1,0 +1,236 @@
+(() => {
+  'use strict';
+  const menu=document.querySelector('.nav-toggle');
+  if(!menu) return;
+  const nav=document.getElementById('site-nav');
+  const ownerLink=document.createElement('a');ownerLink.href='./qa-activate.html';ownerLink.textContent='Memorial Owner Sign In';nav.append(ownerLink);
+  const toggle=state=>menu.setAttribute('aria-expanded',String(state));
+  menu.hidden=false;
+  toggle(false);
+  menu.addEventListener('click',()=>toggle(menu.getAttribute('aria-expanded')!=='true'));
+  nav.addEventListener('click',event=>{
+    if(event.target.closest('a')) toggle(false);
+  });
+  document.addEventListener('keydown',e=>{
+    if(e.key==='Escape' && menu.getAttribute('aria-expanded')==='true'){toggle(false);menu.focus()}
+  });
+  const search=document.getElementById('help-search');
+  if(!search){
+    // A device link replaces the visitor content with its own status screen.
+    for(const link of document.querySelectorAll('header a[href^="#"],footer a[href^="#"]')) link.href='./'+link.hash;
+    return;
+  }
+  const records=Array.from(document.querySelectorAll('#help details'));
+  const clean=value=>value.toLowerCase().replace(/[’']/g,'').replace(/[^a-z0-9]+/g,' ').trim();
+  const questions=records.map(el=>({el,text:clean(el.textContent+' '+el.dataset.keywords+' '+el.dataset.topic)}));
+  const groups=document.querySelectorAll('[data-group]');
+  const count=document.getElementById('help-count');
+  let group='All';
+  function apply(){
+    const words=clean(search.value).split(' ').filter(w=>w&&!['how','a','can','do','what','the','is','i','to','my','me','it','in','on','does','and','you','for'].includes(w));
+    let n=0;
+    for(const {el,text} of questions){
+      el.hidden=(group!=='All'&&el.dataset.topic!==group)||!words.every(word=>text.includes(word));
+      if(!el.hidden)n++;
+      else el.open=false;
+    }
+    count.textContent=n ? n+(n===1?' answer':' answers') : 'No matches. Try “tap”, “QR” or “storage”, or contact support.';
+    groups.forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.group===group)));
+  }
+  groups.forEach(b=>b.addEventListener('click',()=>{
+    group=b.dataset.group;
+    search.value='';
+    apply();
+  }));
+  search.addEventListener('input',()=>{group='All';apply()});
+  document.getElementById('help-tools').hidden=false;
+  apply();
+  // Play only one story at a time, including the sample voice and film.
+  document.addEventListener('play',e=>{
+    document.querySelectorAll('audio,video').forEach(media=>{if(media!==e.target)media.pause()});
+  },true);
+})();
+
+/* Opt-in pilot memorial visitor: only an approved snapshot is returned. */
+(() => {
+  'use strict';
+  const device = new URLSearchParams(location.search).get('device');
+  const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+  if (!device || !uuid.test(device)) return;
+  const main = document.querySelector('main');
+  if (!main) return;
+  const robots = document.createElement('meta');
+  robots.name = 'robots'; robots.content = 'noindex,nofollow'; document.head.append(robots);
+  const TRIBUTE_KEY='sb_publishable_6IhwbOS6dgVi_TWIsfXmQw_08vU-vc_';
+  const endpoint = 'https://cdsheejmzxkegauaolib.supabase.co/functions/v1/pilot-memorial-visitor?device=' + encodeURIComponent(device);
+  const make = (tag, text, parent) => {const e = document.createElement(tag); if (text != null) e.textContent = text; if(parent) parent.append(e); return e;};
+  const formatDate = date => date && /^\d{4}-\d{2}-\d{2}$/.test(date) ? new Date(date+'T12:00:00Z').toLocaleDateString('en-US',{year:'numeric',month:'long',day:'numeric',timeZone:'UTC'}) : '';
+  const style = document.createElement('style');
+  style.textContent = ".btd-cover{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:16px;padding:clamp(28px,6vw,54px) 18px;margin:0 auto;max-width:960px;min-height:380px;text-align:center;border:4px double #d4ad62;border-radius:13px;box-shadow:0 0 0 1px #72562d,0 18px 48px #0005;background:linear-gradient(0deg,#100d0be6 0%,#100d0b66 55%,#100d0b55 100%),url(./memorial-landscape.jpg) center 47%/cover no-repeat;overflow:hidden}.btd-cover:before{content:\"\";position:absolute;inset:8px;border:1px solid #e2b96b88;border-radius:7px;pointer-events:none}.btd-cover.navy-red{background:radial-gradient(ellipse at 92% 8%,#92253866,transparent 58%),linear-gradient(125deg,#0e1b33 0%,#1c3450 50%,#371a29);border-color:#b9a477;border-bottom:5px solid #a02a40}.btd-cover-copy{min-width:0;color:#fff4dc;text-shadow:0 2px 10px #000}.btd-cover-copy p{color:#fff4dc;margin:.6rem 0}.btd-cover-copy h1{color:#fff0cd;margin:.4rem 0;font-size:clamp(2.1rem,6vw,4.1rem);line-height:1.1;overflow-wrap:anywhere}.btd-cover-copy .btd-kicker{font-size:.81rem;letter-spacing:.19em;text-transform:uppercase;color:#f7dfab}.btd-portrait{position:relative;flex:0 0 auto;width:clamp(152px,26vw,204px);aspect-ratio:1;overflow:hidden;border-radius:50%;border:4px double #e7c67e;box-shadow:0 6px 25px #0009;background:#1a1916}.btd-portrait img{width:100%;height:100%;object-fit:cover;object-position:center;display:block}.btd-portrait.right img{position:absolute;max-width:none;width:270%;height:auto;left:-117%;top:-17%;object-fit:initial}.btd-cover.no-photo{text-align:center}.btd-memory-nav{display:flex;justify-content:center;gap:10px;flex-wrap:wrap;margin:20px auto 0;max-width:960px}.btd-memory-nav a{display:inline-flex;align-items:center;justify-content:center;min-height:48px;flex:1 1 135px;text-decoration:none;color:#f2d69e;background:linear-gradient(#27221b,#12100d);border:1px solid #c5a66c;border-radius:8px;font:600 14px/1.3 Arial;padding:10px}.btd-memory-nav a:hover{background:#3c301e}.btd-memorial-content{max-width:850px;text-align:left;margin:26px auto 0}.btd-memorial-content .btd-memorial-panel{scroll-margin-top:16px;border:1px solid #b5985f;border-radius:12px;background:linear-gradient(135deg,#201c16,#11100e);padding:clamp(18px,4vw,32px);margin:22px 0}.btd-memorial-content h2{margin:0 0 22px;text-align:center;color:#f1ce86}.btd-memorial-content h2:after{content:\"\";display:block;width:min(180px,70%);height:1px;margin:13px auto;background:linear-gradient(90deg,transparent,#d4ad62,transparent)}.btd-memorial-content .btd-gallery{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:14px}@media(max-width:600px){.btd-cover{min-height:355px;gap:12px;padding:30px 14px;background-position:33% center}.btd-portrait{width:166px}.btd-cover-copy h1{font-size:2.2rem}.btd-memory-nav a{flex:1 1 92px;font-size:13px;padding:8px}.btd-memorial-content .btd-gallery{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}}";
+  style.textContent += ".btd-action{font:600 15px/1.3 Arial;display:inline-block;padding:12px 18px;min-height:46px;border:1px solid #c5a66c;border-radius:8px;background:#e0bd78;color:#17130d;cursor:pointer;text-align:center}.btd-action:disabled{opacity:.6;cursor:wait}.btd-tribute-form{display:grid;gap:12px}.btd-tribute-form label{display:grid;gap:6px;color:#f3e3c3}.btd-tribute-form input,.btd-tribute-form textarea{font:16px/1.4 Arial;width:100%;box-sizing:border-box;border:1px solid #b5985f;border-radius:7px;background:#17140f;color:#fff7e8;padding:11px}.btd-tribute-entry{border-bottom:1px solid #b5985f66;padding:14px 0}.btd-owner-link{display:block;margin:18px auto;text-align:center;color:#e0bd78!important;text-decoration:underline}.btd-life-extra[hidden]{display:none!important}";
+  style.textContent += '.btd-memory-nav{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:9px}\n.btd-memory-nav a{flex-direction:column;gap:7px;min-height:72px;text-align:center;border:1px solid #c5a66c;background:linear-gradient(#242017,#100e0c);padding:10px 7px}\n.btd-memory-nav .btd-tab-icon{font-size:24px;line-height:1;color:#e5c585}\n.btd-memorial-content .btd-memorial-panel{box-shadow:inset 0 0 0 2px #100e0a,inset 0 0 0 3px #70552e;background:linear-gradient(135deg,#1c1913,#0e0d0b)}\n.btd-cover .btd-cover-copy h1{font-family:Georgia,serif}\n.btd-hero-actions{display:flex;justify-content:center;gap:9px;flex-wrap:wrap;margin:17px 0 0}\n.btd-hero-actions .btd-action{background:linear-gradient(#88652d,#3e290c 55%,#79501c);color:#fff0cc;border:1px solid #edc77c;text-shadow:0 1px 2px #000;text-decoration:none;font-size:14px;min-height:44px}\n.btd-gallery-view{background:#11100e;color:#f8f2e7;border:1px solid #d7b77b;border-radius:12px;width:min(93vw,760px);max-height:90dvh;overflow:auto;padding:15px;text-align:center}\n.btd-gallery-view::backdrop{background:#000d}\n.btd-gallery-view img{max-width:100%;max-height:65dvh;object-fit:contain;margin:10px auto;display:block}\n.btd-gallery-controls{display:flex;justify-content:center;gap:8px;flex-wrap:wrap}\n.btd-gallery-controls button{min-height:44px}\n.btd-real-candle{position:relative;height:158px;width:100px;margin:12px auto}\n.btd-real-candle .wax{position:absolute;bottom:0;left:24px;width:52px;height:100px;border-radius:9px;background:linear-gradient(90deg,#9b8053,#f7e4b7,#c5a66b);box-shadow:0 8px 16px #0007}\n.btd-real-candle .flame{position:absolute;bottom:100px;left:48px;width:4px;height:13px;background:#413322}\n.btd-real-candle.lit .flame{width:25px;height:43px;left:38px;border-radius:65% 35% 60% 40%;background:radial-gradient(ellipse at bottom,#fff9c7,#ffc04a 55%,#e77c24);box-shadow:0 0 35px 14px #ffb74477;animation:btd-flicker 1.5s infinite alternate}\n@keyframes btd-flicker{to{transform:scale(.9,1.08) rotate(4deg)}}@media(prefers-reduced-motion:reduce){.btd-real-candle.lit .flame{animation:none}}\n.btd-family-group{margin:18px 0;text-align:center}\n.btd-family-group h3{color:#f1ce86;font-size:17px}\n.btd-family-group .btd-family-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:8px}\n.btd-family-person{border:1px solid #9b8050;border-radius:8px;padding:14px 8px;background:linear-gradient(#292219,#1b1813);overflow-wrap:anywhere;text-align:center}\n.btd-family-person p{font-size:14px;margin:5px 0 0;color:#e3d5bc}\n.btd-family-person strong{color:#f1ce86}\n@media(max-width:520px){.btd-memory-nav{grid-template-columns:repeat(2,minmax(0,1fr))}.btd-memory-nav a{min-height:64px;flex-direction:row;font-size:13px;gap:7px;padding:8px 5px}.btd-memory-nav .btd-tab-icon{font-size:21px}.btd-memorial-content .btd-gallery{gap:8px}.btd-hero-actions .btd-action{flex:1 1 128px;font-size:13px}}\n';
+  style.textContent += '\n.btd-memory-nav{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:22px 0}.btd-memory-nav a{display:flex;flex-direction:row;align-items:center;justify-content:center;gap:10px;min-height:78px;padding:12px 9px;color:#f2d69e;font-weight:700;font-size:clamp(13px,2.9vw,19px);line-height:1.25;background:linear-gradient(#242019,#0b0a09);border:1px solid #c5a66c;border-radius:10px}.btd-memory-nav .btd-tab-icon{display:flex;color:#f2d69e;flex-shrink:0;line-height:1}.btd-memory-nav .btd-tab-icon svg{width:28px;height:28px}.btd-cover .btd-hero-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));width:min(100%,440px);gap:10px}.btd-cover .btd-hero-actions .btd-action{display:flex;align-items:center;justify-content:center;min-height:54px;font-weight:700;font-size:clamp(13px,3vw,17px)}.btd-media-entry{margin:14px 0}.btd-media-entry video,.btd-media-entry audio{width:100%;max-width:100%;border-radius:8px}.btd-media-entry video{max-height:420px;background:#000}.btd-memorial-panel{scroll-margin-top:18px}@media(max-width:360px){.btd-memory-nav a{gap:6px;padding:8px 5px}.btd-memory-nav .btd-tab-icon svg{width:23px;height:23px}}';
+  style.textContent+='\n.btd-personal-tribute{white-space:pre-wrap;font-style:italic}.btd-timeline-photo{display:block;width:100%;max-height:330px;object-fit:contain;border:1px solid #9b8050;border-radius:8px;margin-top:12px}.btd-gallery-caption{display:block;padding:6px;color:#f0d7a1;font-size:.9rem}.btd-family-portrait{display:block;width:68px;height:68px;object-fit:cover;border-radius:50%;border:2px solid #bf9f62;margin:0 auto 8px}.btd-public-connections{display:grid;gap:8px}.btd-public-connection{display:grid;grid-template-columns:1fr minmax(55px,.65fr) 1fr;align-items:center;text-align:center;gap:8px;border:1px solid #9b8050;padding:12px;border-radius:8px}.btd-public-connection span{color:#cfad70;font-size:.85rem;border-block:1px solid #9b8050;padding:5px}.btd-public-connection small{grid-column:1/-1;color:#e3d5bc}'; 
+  document.head.append(style);
+  let started = false;
+  const observer = new MutationObserver(check);
+  function check() {
+    if (started) return;
+    const heading = main.querySelector('h1');
+    if (!heading || heading.textContent !== 'In Loving Memory') return;
+    started = true; observer.disconnect();
+    const section = heading.parentElement;
+    section.replaceChildren();
+    make('h1','In Loving Memory',section);
+    make('p','Opening the memorial…',section);
+    fetch(endpoint,{cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer'}).then(async r=>{if(!r.ok) throw Error('Unavailable');return r.json()}).then(async d=>{
+      if(typeof d.name !== 'string' || typeof d.biography !== 'string' || !Array.isArray(d.timeline) || !Array.isArray(d.photos)) throw Error('Unavailable');
+      let advanced={};try{const response=await fetch('https://cdsheejmzxkegauaolib.supabase.co/rest/v1/rpc/btd_parity_visitor',{method:'POST',headers:{apikey:TRIBUTE_KEY,'Content-Type':'application/json'},body:JSON.stringify({p_device:device}),cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer'});if(response.ok)advanced=await response.json()||{};}catch{}
+      const design=advanced.design||{}, metadata=new Map((advanced.media||[]).map(x=>[x.id,x]));
+      const validPhoto=id=>uuid.test(id||'')&&d.photos.some(p=>p.id===id);
+      document.title = d.name + ' | Beyond the Dates';
+      section.replaceChildren();
+      section.style.cssText='padding:clamp(20px,4vw,48px) 18px;text-align:center;max-width:1050px;margin:auto;';
+      const cover=make('div',null,section);cover.className='btd-cover '+(d.theme==='navy_red'?'navy-red':'');
+      if(validPhoto(design.background_id)){cover.style.backgroundImage='linear-gradient(0deg,#120f0cdd,#120f0c55),url("'+endpoint+'&photo='+encodeURIComponent(design.background_id)+'")';cover.style.backgroundSize='cover';cover.style.backgroundPosition='center';}
+      const hasCover=validPhoto(d.cover_photo_id);
+      if(hasCover){const portrait=make('div',null,cover);portrait.className='btd-portrait '+(d.cover_crop==='right'?'right':'');const img=make('img',null,portrait);img.src=endpoint+'&photo='+encodeURIComponent(d.cover_photo_id);img.alt='Selected memorial portrait';img.referrerPolicy='no-referrer';if(design.portrait_custom){portrait.classList.remove('right');const x=Math.max(0,Math.min(100,Number(design.portrait_x)||0)),y=Math.max(0,Math.min(100,Number(design.portrait_y)||0)),z=Math.max(1,Math.min(3,Number(design.portrait_zoom)/100||1));img.style.objectPosition=x+'% '+y+'%';img.style.transform='scale('+z+')';img.style.transformOrigin=x+'% '+y+'%';}}
+      else cover.classList.add('no-photo');
+      const copy=make('div',null,cover);copy.className='btd-cover-copy';
+      make('p','In loving memory',copy).className='btd-kicker';
+      make('h1',d.name,copy);
+      const dates=[formatDate(d.birth_date),formatDate(d.death_date)].filter(Boolean).join(' – ');if(dates)make('p',dates,copy);if(typeof design.tribute==='string'&&design.tribute.trim())make('p',design.tribute,copy).className='btd-personal-tribute';
+      const memoryNav=make('nav',null,section);memoryNav.className='btd-memory-nav';memoryNav.setAttribute('aria-label','Memorial sections');
+      const content=make('div',null,section);content.className='btd-memorial-content';
+      const icons={"Life Story":"<svg viewBox=\"0 0 24 24\" width=\"28\" height=\"28\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M12 7v14M3 4h5q4 0 4 3 0-3 4-3h5v15h-5q-4 0-4 2-1-2-4-2H3z\"/></svg>","Life Timeline":"<svg viewBox=\"0 0 24 24\" width=\"28\" height=\"28\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><rect x=\"3\" y=\"5\" width=\"18\" height=\"16\" rx=\"2\"/><path d=\"M7 3v4m10-4v4M3 10h18m-13 4h3m3 0h3m-9 3h3\"/></svg>","Photographs":"<svg viewBox=\"0 0 24 24\" width=\"28\" height=\"28\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><rect x=\"3\" y=\"3\" width=\"18\" height=\"18\" rx=\"2\"/><circle cx=\"8\" cy=\"8\" r=\"2\"/><path d=\"m3 17 5-5 4 4 4-6 5 7\"/></svg>","Videos":"<svg viewBox=\"0 0 24 24\" width=\"28\" height=\"28\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><rect x=\"3\" y=\"5\" width=\"13\" height=\"14\" rx=\"2\"/><path d=\"m16 10 5-4v12l-5-4\"/></svg>","Voice Recordings":"<svg viewBox=\"0 0 24 24\" width=\"28\" height=\"28\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><rect x=\"9\" y=\"2\" width=\"6\" height=\"13\" rx=\"3\"/><path d=\"M5 10v2a7 7 0 0 0 14 0v-2M12 19v3m-4 0h8\"/></svg>","Family Tree":"<svg viewBox=\"0 0 24 24\" width=\"28\" height=\"28\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><rect x=\"9\" y=\"2\" width=\"6\" height=\"5\" rx=\"1\"/><rect x=\"2\" y=\"17\" width=\"6\" height=\"5\" rx=\"1\"/><rect x=\"16\" y=\"17\" width=\"6\" height=\"5\" rx=\"1\"/><path d=\"M12 7v5H5v5m7-5h7v5\"/></svg>","Final Resting Place":"<svg viewBox=\"0 0 24 24\" width=\"28\" height=\"28\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 1 1 16 0Z\"/><circle cx=\"12\" cy=\"10\" r=\"2.5\"/></svg>","Light a Candle":"<svg viewBox=\"0 0 24 24\" width=\"28\" height=\"28\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M12 2c0 3-4 5-3 8 1 3 6 3 6-1 0-3-2-4-3-7ZM12 12v2m-4 0h8v8H8zM5 22h14\"/></svg>","Leave a Memory":"<svg viewBox=\"0 0 24 24\" width=\"28\" height=\"28\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M12 20 4 12C-1 6 7 1 12 7c5-6 13-1 8 5Z\"/></svg>","Share":"<svg viewBox=\"0 0 24 24\" width=\"28\" height=\"28\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><circle cx=\"18\" cy=\"5\" r=\"3\"/><circle cx=\"6\" cy=\"12\" r=\"3\"/><circle cx=\"18\" cy=\"19\" r=\"3\"/><path d=\"m9 11 6-4m-6 7 6 4\"/></svg>"};
+      const sections=[
+        ['Life Story','btd-life-story','No life story has been shared yet.'],
+        ['Life Timeline','btd-life-timeline','No timeline entries have been shared yet.'],
+        ['Photographs','btd-photographs','No photographs have been shared yet.'],
+        ['Videos','btd-videos','No videos have been shared yet.'],
+        ['Voice Recordings','btd-voice','No voice recordings have been shared yet.'],
+        ['Family Tree','btd-family-tree','No family tree entries have been shared yet.'],
+        ['Final Resting Place','btd-resting','No resting place has been shared yet.'],
+        ['Light a Candle','btd-light-candle','Candle tributes are currently unavailable.'],
+        ['Leave a Memory','btd-share-memory','Visitor memories are currently unavailable.'],
+        ['Share','btd-share','']
+      ];
+      const panels=new Map();
+      for(const [label,id,empty] of sections){const a=make('a',null,memoryNav);a.href='#'+id;const icon=make('span',null,a);icon.innerHTML=icons[label];icon.className='btd-tab-icon';icon.setAttribute('aria-hidden','true');make('span',label,a);const panel=make('section',null,content);panel.className='btd-memorial-panel';panel.id=id;make('h2',label,panel);if(empty)make('p',empty,panel);panels.set(id,panel);}
+      const block=(title,id)=>{const panel=panels.get(id);panel.replaceChildren();make('h2',sections.find(x=>x[1]===id)[0],panel);return panel;};
+      const actions=make('div',null,cover);actions.className='btd-hero-actions';
+      for(const [label,target] of [['Light a Candle','btd-light-candle'],['Share a Memory','btd-share-memory']]){const link=make('a',label,actions);link.href='#'+target;link.className='btd-action';}
+      const sharePanel=block('Share','btd-share');const share=make('button','Share Memorial',sharePanel);share.type='button';share.className='btd-action';
+      const shareStatus=make('p','',sharePanel);shareStatus.setAttribute('role','status');
+      const exactLink=location.origin+'/qa-visit.html?device='+encodeURIComponent(device);
+      share.addEventListener('click',async()=>{try{if(navigator.share){await navigator.share({title:d.name+' | Beyond the Dates',url:exactLink});}else if(navigator.clipboard){await navigator.clipboard.writeText(exactLink);shareStatus.textContent='Memorial link copied.';}else{shareStatus.textContent=exactLink;}}catch(e){if(e.name!=='AbortError')shareStatus.textContent=exactLink;}});
+      if(d.biography.trim()){
+        const bio=block('Life story','btd-life-story','Life Story');
+        const paragraphs=d.biography.split(/\n\s*\n/).filter(Boolean);
+        const appendParagraph=(p,parent)=>{const text=make('p',p,parent);text.style.whiteSpace='pre-line';text.style.lineHeight='1.75';};
+        if(paragraphs.length>2){paragraphs.slice(0,2).forEach(p=>appendParagraph(p,bio));const extra=make('div',null,bio);extra.id='btd-life-extra';extra.className='btd-life-extra';extra.hidden=true;paragraphs.slice(2).forEach(p=>appendParagraph(p,extra));const more=make('button','Read More',bio);more.type='button';more.className='btd-action';more.setAttribute('aria-controls',extra.id);more.setAttribute('aria-expanded','false');more.addEventListener('click',()=>{extra.hidden=!extra.hidden;more.textContent=extra.hidden?'Read More':'Read Less';more.setAttribute('aria-expanded',String(!extra.hidden));if(extra.hidden)bio.scrollIntoView({block:'start',behavior:'smooth'});});}
+        else if(d.biography.length>650){const split=d.biography.lastIndexOf(' ',500);const cutoff=split>0?split:500;appendParagraph(d.biography.slice(0,cutoff)+'…',bio);const full=bio.querySelector('p');const more=make('button','Read More',bio);more.type='button';more.className='btd-action';more.setAttribute('aria-expanded','false');more.addEventListener('click',()=>{const expanded=more.getAttribute('aria-expanded')==='true';full.textContent=expanded?d.biography.slice(0,cutoff)+'…':d.biography;more.textContent=expanded?'Read More':'Read Less';more.setAttribute('aria-expanded',String(!expanded));});}
+        else paragraphs.forEach(p=>appendParagraph(p,bio));
+      }
+      if(d.timeline.length){const timeline=block('A life remembered','btd-life-timeline','Timeline');for(const t of d.timeline){const item=make('article',null,timeline);item.style.cssText='padding:16px 0 16px 18px;border-left:2px solid #a78b56;'; if(t.date_precision==='year'&&t.event_year)make('small',String(t.event_year),item);else if(t.event_date)make('small',formatDate(t.event_date),item); make('h3',t.title,item);if(t.details)make('p',t.details,item);if(validPhoto(t.photo_id)){const img=make('img',null,item);img.src=endpoint+'&photo='+encodeURIComponent(t.photo_id);img.alt='Selected milestone photograph';img.loading='lazy';img.className='btd-timeline-photo';}}}
+      if(d.photos.length&&design.show_gallery!==false){
+        const gallery=block('Photographs & memories','btd-photographs','Photographs');const grid=make('div',null,gallery);grid.className='btd-gallery';
+        const photos=d.photos.filter(p=>p&&uuid.test(p.id));const dlg=make('dialog',null,gallery);dlg.className='btd-gallery-view';dlg.setAttribute('aria-label','Memorial photo viewer');
+        const counter=make('p','',dlg), full=make('img',null,dlg);full.referrerPolicy='no-referrer';
+        const controls=make('div',null,dlg);controls.className='btd-gallery-controls';
+        const previous=make('button','Previous',controls),next=make('button','Next',controls),close=make('button','Close',controls);
+        for(const b of [previous,next,close]){b.type='button';b.className='btd-action';}
+        let active=0;
+        function showPhoto(i){active=(i+photos.length)%photos.length;full.src=endpoint+'&photo='+encodeURIComponent(photos[active].id);const info=metadata.get(photos[active].id);full.alt=info?.title||'Memorial photograph '+(active+1);counter.textContent=[(active+1)+' of '+photos.length,info?.title,formatDate(info?.memory_date),info?.caption].filter(Boolean).join(' · ');if(!dlg.open)dlg.showModal();}
+        previous.addEventListener('click',()=>showPhoto(active-1));next.addEventListener('click',()=>showPhoto(active+1));close.addEventListener('click',()=>dlg.close());
+        dlg.addEventListener('keydown',e=>{if(e.key==='ArrowRight'){e.preventDefault();showPhoto(active+1);}if(e.key==='ArrowLeft'){e.preventDefault();showPhoto(active-1);}});
+        for(const [i,p] of photos.entries()){
+          const a=make('a',null,grid);a.href=endpoint+'&photo='+encodeURIComponent(p.id);a.target='_blank';a.rel='noopener noreferrer';
+          const img=make('img',null,a);img.src=a.href;img.alt=metadata.get(p.id)?.title||'Memorial photograph '+(i+1);img.loading='lazy';img.referrerPolicy='no-referrer';img.style.cssText='width:100%;aspect-ratio:1.15;border:1px solid #9b8050;border-radius:8px;object-fit:cover;background:#201e19;';
+          const info=metadata.get(p.id);if(info?.title||info?.caption){const cap=make('span',info.title||info.caption,a);cap.className='btd-gallery-caption';}
+          if(typeof dlg.showModal==='function')a.addEventListener('click',e=>{e.preventDefault();showPhoto(i);});
+        }
+      }
+      async function tributeRpc(name,params){
+        const r=await fetch('https://cdsheejmzxkegauaolib.supabase.co/rest/v1/rpc/btd_pilot_'+name,{method:'POST',headers:{apikey:TRIBUTE_KEY,'Content-Type':'application/json'},body:JSON.stringify(params),cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer'});
+        if(!r.ok)throw Error('Unable to complete this request right now. Please try again later.');return r.json();
+      }
+      async function visitorTributes(){
+        const data=await tributeRpc('visitor_tributes',{p_device:device});if(!data)return;
+        function inputField(form,label,tag,max,required=false){
+          const l=make('label',label,form);const x=make(tag,null,l);x.maxLength=max;x.required=required;if(tag==='textarea')x.rows=5;else x.type='text';return x;
+        }
+        function submitForm(panel,kind,title,description,hasMemory){
+          const form=make('form',null,panel);form.className='btd-tribute-form';
+          make('p',description,form);
+          const name=inputField(form,hasMemory?'Your name (optional; public if approved)':'Your name (optional; shared only with the owner)','input',80);
+          const relationship=hasMemory?inputField(form,'Relationship to your loved one (optional; public if approved)','input',100):null;
+          const body=hasMemory?inputField(form,'Your memory','textarea',1200,true):null;
+          if(hasMemory)make('p','Please share only memories and information you are comfortable making public. The owner will review your submission before it appears.',form);
+          const btn=make('button',title,form);btn.type='submit';btn.className='btd-action';
+          const message=make('p','',form);message.setAttribute('role','status');
+          let request=crypto.randomUUID(),saving=false;
+          form.addEventListener('submit',async e=>{
+            e.preventDefault();if(saving)return;if(body&&!body.value.trim()){message.textContent='Please write a memory first.';return;}
+            saving=true;btn.disabled=true;message.textContent='Saving…';
+            try{
+              const saved=await tributeRpc(hasMemory?'submit_tribute_v2':'submit_tribute',{p_device:device,p_kind:kind,p_name:name.value.trim(),p_body:body?body.value.trim():'',p_request_id:request,...(hasMemory?{p_relationship:relationship.value.trim()}:{})});
+              if(saved!==true)throw Error('Could not confirm the tribute.');
+              message.textContent=hasMemory?'Thank you. Your memory has been sent to the memorial owner for approval.':'Your candle has been lit in remembrance.';if(!hasMemory)document.getElementById('btd-candle-art')?.classList.add('lit');
+              form.reset();request=crypto.randomUUID();
+              if(!hasMemory){try{const updated=await tributeRpc('visitor_tributes',{p_device:device});if(updated)count.textContent=updated.candle_count+' '+(updated.candle_count===1?'candle lit':'candles lit');}catch{}}
+            }catch{message.textContent='Unable to confirm your tribute. Please try again later.';}
+            finally{saving=false;btn.disabled=false;}
+          });
+        }
+        let count;
+        if(data.candles_enabled){
+          const candle=block('Light a candle','btd-light-candle','Light a Candle');
+          const flame=make('div',null,candle);flame.id='btd-candle-art';flame.className='btd-real-candle'+(data.candle_count>0?' lit':'');flame.setAttribute('aria-hidden','true');make('div',null,flame).className='wax';make('div',null,flame).className='flame';
+          count=make('p',data.candle_count+' '+(data.candle_count===1?'candle lit':'candles lit'),candle);count.style.textAlign='center';
+          submitForm(candle,'candle','Light a Candle','Honor '+d.name+' by lighting a candle in remembrance.',false);
+        }
+        if(data.memories_enabled){
+          const memories=block('Share a memory','btd-share-memory','Share a Memory');
+          for(const memory of data.memories||[]){
+            const article=make('article',null,memories);article.className='btd-tribute-entry';
+            make('strong',memory.name||'Anonymous',article);if(memory.relationship)make('p',memory.relationship,article);const p=make('p',memory.body,article);p.style.whiteSpace='pre-wrap';
+          }
+          submitForm(memories,'memory','Send Memory for Approval','A favorite story, a kind word, or a moment you will always remember.',true);
+        }
+      }
+      async function visitorFamily(){
+        const family=await tributeRpc('visitor_family',{p_device:device});
+        if(!Array.isArray(family)||!family.length)return;
+        const panel=block('Family tree','btd-family-tree','Family Tree');
+        const center=make('p',d.name,panel);center.style.cssText='border:1px solid #c5a66c;border-radius:8px;text-align:center;font-size:1.2rem;font-weight:bold;color:#f1ce86;padding:16px;';
+        const groups=new Map([['Parents',[]],['Siblings',[]],['Spouse / partner',[]],['Children',[]],['Grandchildren',[]],['Great-grandchildren',[]],['Other family',[]]]);
+        for(const person of family){
+          const rel=(person.relationship||'').trim().toLowerCase();
+          const group=/^(great[ -]?grand(child|son|daughter|children))$/.test(rel)?'Great-grandchildren':/^(grand(child|son|daughter|children))$/.test(rel)?'Grandchildren':/^(mother|father|parent|mom|dad)$/.test(rel)?'Parents':/^(brother|sister|sibling)$/.test(rel)?'Siblings':/^(wife|husband|spouse|partner)$/.test(rel)?'Spouse / partner':/^(son|daughter|child)$/.test(rel)?'Children':'Other family';
+          groups.get(group).push(person);
+        }
+        for(const [label,people] of groups){if(!people.length)continue;const group=make('section',null,panel);group.className='btd-family-group';make('h3',label,group);const grid=make('div',null,group);grid.className='btd-family-grid';for(const person of people){const card=make('article',null,grid);card.className='btd-family-person';if(validPhoto(person.photo_id)){const img=make('img',null,card);img.src=endpoint+'&photo='+encodeURIComponent(person.photo_id);img.alt='Family member portrait';img.loading='lazy';img.className='btd-family-portrait';}make('strong',person.name,card);if(person.relationship)make('p',person.relationship,card);const dates=[formatDate(person.birth_date),formatDate(person.death_date)].filter(Boolean).join(' – ');if(dates)make('p',dates,card);if(person.life_status&&person.life_status!=='unknown')make('p',person.life_status==='living'?'Living':'Deceased',card);if(person.biography)make('p',person.biography,card);}}
+        const byId=new Map(family.filter(x=>uuid.test(x.id||'')).map(x=>[x.id,x.name]));const links=(advanced.family_links||[]).filter(l=>byId.has(l.member_id)&&byId.has(l.related_id));if(links.length){make('h3','Family connections',panel);const graph=make('div',null,panel);graph.className='btd-public-connections';for(const l of links){const item=make('div',null,graph);item.className='btd-public-connection';make('strong',byId.get(l.member_id),item);make('span',l.relationship+' of',item);make('strong',byId.get(l.related_id),item);if(l.note)make('small',l.note,item);}}
+      }
+      const extraEndpoint='https://cdsheejmzxkegauaolib.supabase.co/functions/v1/pilot-memorial-extras?device='+encodeURIComponent(device);
+      fetch(extraEndpoint,{cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer'}).then(r=>{if(!r.ok)throw Error('Unavailable');return r.json();}).then(extra=>{
+        for(const [kind,id,tag] of [['video','btd-videos','video'],['audio','btd-voice','audio']]){
+          const items=(Array.isArray(extra.media)?extra.media:[]).filter(m=>m.kind===kind&&uuid.test(m.id));
+          if(!items.length)continue;
+          const section=block('',id);
+          items.forEach((m,i)=>{const row=make('article',null,section);row.className='btd-media-entry';const info=metadata.get(m.id);make('h3',info?.title||(kind==='video'?'Video ':'Voice recording ')+(i+1),row);if(info?.memory_date)make('small',formatDate(info.memory_date),row);if(info?.caption)make('p',info.caption,row);const player=make(tag,null,row);player.controls=true;player.preload='none';player.setAttribute('playsinline','');player.setAttribute('aria-label',(kind==='video'?'Video ':'Voice recording ')+(i+1));player.src=extraEndpoint+'&media='+encodeURIComponent(m.id);player.addEventListener('error',()=>{if(!row.querySelector('.btd-play-error'))make('p','This recording could not play in your browser. Please try another browser.',row).className='btd-play-error';});});
+        }
+        if(extra.resting&&typeof extra.resting.cemetery==='string'&&extra.resting.cemetery.trim()){const panel=block('Final Resting Place','btd-resting');make('h3',extra.resting.cemetery,panel);if(typeof extra.resting.details==='string'&&extra.resting.details)make('p',extra.resting.details,panel).style.whiteSpace='pre-line';const map=advanced.resting;if(map){if(map.address)make('p',map.address,panel);if(map.plot)make('p','Plot: '+map.plot,panel);const query=map.latitude!==null&&map.longitude!==null?map.latitude+','+map.longitude:map.address;if(query){const a=make('a','Open cemetery in maps',panel);a.href='https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(query);a.target='_blank';a.rel='noopener noreferrer';a.className='btd-action';}}}
+      }).catch(()=>{});
+      visitorFamily().catch(()=>{});
+      visitorTributes().catch(()=>{});
+
+      const owner=make('a','Memorial Owner Sign In / Manage Memorial',section);owner.href='./qa-activate.html';owner.className='btd-owner-link';
+      
+      const foot=make('p','Every life is more than the dates.',section);foot.style.cssText='margin:24px 0 0;font-style:italic;';
+      for(const p of document.querySelectorAll('footer p'))if(p.textContent.includes('Sample family stories are fictional'))p.hidden=true;
+    }).catch(()=>{section.replaceChildren();make('h1','Memorial unavailable',section);make('p','Please try again or contact Beyond the Dates.',section);});
+  }
+  observer.observe(main,{subtree:true,childList:true});check();
+})();
