@@ -86,6 +86,42 @@
   style.textContent+='\n.btd-personal-tribute{white-space:pre-wrap;font-style:italic}.btd-timeline-photo{display:block;width:100%;max-height:330px;object-fit:contain;border:1px solid #9b8050;border-radius:8px;margin-top:12px}.btd-gallery-caption{display:block;padding:6px;color:#f0d7a1;font-size:.9rem}.btd-family-portrait{display:block;width:68px;height:68px;object-fit:cover;border-radius:50%;border:2px solid #bf9f62;margin:0 auto 8px}';
   style.textContent+=`
     .btd-family-subject{border:1px solid #c5a66c;border-radius:8px;text-align:center;font:bold 1.35rem Georgia,serif;color:#f1ce86;padding:16px;overflow-wrap:anywhere}
+    #btd-family-tree [hidden]{display:none!important}
+    #btd-family-tree .btd-family-person{position:relative}
+    #btd-family-tree .btd-family-person:has(.btd-family-visit){border-color:#ecc176;background:linear-gradient(150deg,#35291c,#1a160f)}
+    #btd-family-tree .btd-family-person:has(.btd-family-visit):is(:hover,:focus-within){outline:2px solid #fce5aa;outline-offset:2px}
+    #btd-family-tree .btd-family-visit::before{content:"";position:absolute;top:0;right:0;bottom:0;left:0;z-index:1;border-radius:inherit}
+    .btd-tree-picker{display:flex;align-items:stretch;width:min(100%,380px);padding:3px;border:1px solid #997b48;border-radius:12px;background:#0f0d0b;margin:0 auto 20px}
+    .btd-tree-picker button{flex:1;min-width:0;cursor:pointer;overflow-wrap:anywhere;background:none;color:#eed4a4;border:1px solid transparent;border-radius:9px;font:600 15px/1.25 Arial,sans-serif;min-height:46px;padding:7px}
+    .btd-tree-picker button[aria-pressed=true]{color:#23190b;background:linear-gradient(155deg,#f6daa2,#cba362);border-color:#ffe8b6}
+    .btd-tree-picker button:focus-visible,.btd-tree-frame:focus-visible{outline:2px solid #ffedc1;outline-offset:2px}
+    .btd-tree-view{margin:0 -10px;text-align:center}
+    .btd-tree-frame{overflow:auto;container-type:inline-size;scrollbar-color:#bc995b #1b1813;scrollbar-width:thin;overscroll-behavior-x:contain}
+    .btd-tree-stage{display:flex;flex-direction:column;align-items:center;position:relative;width:max-content;min-width:100%;padding:19px 13px 9px;isolation:isolate}
+    .btd-tree-stage>svg{position:absolute;top:0;left:0;width:100%;height:100%;pointer-events:none;fill:none;stroke:#ddba76;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;z-index:-1}
+    .btd-tree-row{display:flex;justify-content:center}
+    .btd-tree-row+.btd-tree-row{margin-top:44px}
+    .btd-tree-row>*+*{margin-left:14px}
+    .btd-tree-row .btd-family-person,.btd-tree-focus{width:clamp(98px,50vw - 62px,178px);width:clamp(98px,50cqi - 20px,178px);display:flex;flex-direction:column;align-items:center;justify-content:center;padding:13px 6px;min-height:98px;border-radius:13px;box-shadow:0 5px 12px #0003;color:#f8deaa;overflow-wrap:anywhere}
+    .btd-tree-row>:only-child{width:180px;width:min(100cqi - 32px,208px)}
+    .btd-tree-row .btd-family-person strong,.btd-tree-focus strong{font:600 17px/1.24 Georgia,serif;font-size:clamp(16px,4.7cqi,20px);color:#ffe6b9;max-width:100%}
+    .btd-tree-row .btd-family-person p{display:none}
+    .btd-tree-row .btd-family-person p.btd-role{display:block;color:#ecd7b6;font:15px/1.32 Arial,sans-serif;margin:5px 0 0;max-width:100%}
+    .btd-tree-focus{border:3px double #dfbc7b;background:radial-gradient(ellipse at top,#493823,#21180f);text-align:center}
+    .btd-tree-focus strong{font-size:1.35rem}
+    .btd-tree-row .btd-family-portrait,.btd-tree-focus .btd-portrait,.btd-tree-row .btd-initial{width:62px;height:62px;margin:0 0 9px;flex:none;border:2px solid #cdaa6d;border-radius:50%}
+    .btd-initial{display:none}
+    .btd-tree-row .btd-initial{display:grid;place-items:center;color:#f4d294;background:radial-gradient(circle at 35% 15%,#51412b,#19150f);font:26px/1 Georgia,serif}
+    .btd-tree-row .btd-family-person .btd-family-visit{margin:11px 0 0;padding:9px 6px;gap:0;min-height:44px;font-size:14px}
+    .btd-tree-row .btd-family-visit::after{margin-left:5px}
+    .btd-tree-key,.btd-tree-hint{color:#dcc6a3;font:14px/1.45 Arial,sans-serif;text-align:center}
+    .btd-tree-hint{margin:0}
+    .btd-tree-dotted{display:inline-block;margin:10px 2px 0}
+    .btd-tree-dotted::before{content:"";display:inline-block;width:25px;border-top:2px dotted #ddba76;margin-right:8px;vertical-align:middle}
+    .btd-tree-notes{margin:14px 10px 0;text-align:left;color:#f1d7a4}
+    .btd-tree-notes summary{padding:12px 0;cursor:pointer}
+    .btd-tree-notes p{margin:0 0 8px;font:15px/1.4 Arial,sans-serif;overflow-wrap:anywhere}
+    @media(max-width:400px){.btd-tree-picker button{font-size:14px;padding:5px 3px}}
     .btd-family-person p{white-space:pre-line}
     .btd-family-person .btd-family-visit{display:flex;align-items:center;justify-content:center;gap:6px;width:fit-content;max-width:100%;min-height:46px;margin:12px auto 0;padding:10px 12px;border:1px solid #d1ac67;border-radius:8px;background:linear-gradient(#f2d595,#c69e59);color:#271b0c;font:700 15px/1.35 Arial,sans-serif;text-decoration:none}
     .btd-family-visit::after{content:"›";font:600 20px/1 Georgia,serif}
@@ -294,6 +330,201 @@
           submitForm(memories,'memory','Send Memory for Approval','A favorite story, a kind word, or a moment you will always remember.',true);
         }
       }
+      // Position public cards only. An offset is layout information, never a new kinship claim.
+      function planFamilyTree(people,links){
+        const levels=people.map(p=>Number.isInteger(p.level)?p.level:null),ids=new Map();
+        people.forEach(({id},i)=>{if(id)ids.set(id,ids.has(id)?null:i);});
+        const steps=new Map([['parent',1],['grandparent',2],['great-grandparent',3],['great-great-grandparent',4],
+          ['child',-1],['grandchild',-2],['great-grandchild',-3],['great-great-grandchild',-4],
+          ['sibling',0],['partner',0],['spouse',0]]);
+        const adjacent=people.map(()=>[]),ordered=[];
+        for(const link of links){
+          const i=ids.get(link?.member_id),j=ids.get(link?.related_id),step=steps.get(link?.relationship);
+          if(i==null||j==null||i===j||step==null||link.share_link===false)continue;
+          adjacent[i].push([j,step]);adjacent[j].push([i,-step]);
+          ordered.push(step<0?[j,i,-step]:[i,j,step]);
+        }
+        // Retain every published label, even when another saved pair conflicts.
+        const queue=[];
+        levels.forEach((v,i)=>{if(v!==null)queue.push(i);});
+        function place(start){
+          for(let k=start;k<queue.length;k++){
+            const i=queue[k];
+            for(const [j,step] of adjacent[i]){
+              if(levels[j]!==null)continue;
+              levels[j]=levels[i]+step;queue.push(j);
+            }
+          }
+        }
+        place(0);
+        levels.forEach((v,i)=>{
+          if(v!==null||!adjacent[i].length)return;
+          levels[i]=0;queue.push(i);place(queue.length-1);
+        });
+        const edges=[],seen=new Set(),bridged=new Set();
+        function connect(from,to,gap){
+          const key=Math.min(from,to)+'/'+Math.max(from,to);
+          if(!seen.has(key)){seen.add(key);edges.push({from,to,gap});}
+        }
+        for(const [from,to,gap] of ordered){
+          if(levels[to]-levels[from]!==gap)continue;
+          connect(from,to,gap);
+        }
+        // Replace a long line to the subject only when a continuous path of
+        // published parent-child steps reaches the same person.
+        const branch=[];
+        people.forEach((p,i)=>{if(Math.abs(p.level)===1)branch.push(i);});
+        for(const i of branch){
+          for(const [j,step] of adjacent[i]){
+            if(step!==Math.sign(levels[i])||levels[j]!==levels[i]+step||bridged.has(j))continue;
+            bridged.add(j);branch.push(j);
+          }
+        }
+        people.forEach(({level},i)=>{
+          if(!Number.isInteger(level)||bridged.has(i))return;
+          if(level<0)connect(i,-1,-level);else connect(-1,i,level);
+        });
+        return {edges,levels};
+      }
+      function mountFamilyTree(panel,people,pairs){
+        // Keep the family list usable when graphical layout isn't available.
+        if(!people.length||!document.createElementNS||typeof ResizeObserver!=='function')return;
+        const {levels,edges}=planFamilyTree(people,pairs);
+        const subject=panel.querySelector('.btd-family-subject');
+        const list=[...panel.children].filter(el=>el===subject||el.matches('.btd-family-group,.btd-public-connections'));
+        const picker=make('div');picker.className='btd-tree-picker';
+        picker.setAttribute('role','group');picker.setAttribute('aria-label','Choose family view');
+        const treeButton=make('button','Connected Tree',picker),listButton=make('button','Family List',picker);
+        treeButton.type=listButton.type='button';
+        const drawing=make('div');drawing.className='btd-tree-view';
+        const frame=make('div',null,drawing);frame.className='btd-tree-frame';
+        frame.setAttribute('role','region');frame.setAttribute('aria-label',d.name+' family tree');
+        const stage=make('div',null,frame);stage.className='btd-tree-stage';
+        const ns='http://www.w3.org/2000/svg';
+        const lines=document.createElementNS(ns,'svg');lines.setAttribute('aria-hidden','true');stage.append(lines);
+        const root=make('div');root.className='btd-tree-focus';
+        const portrait=cover.querySelector('.btd-portrait')?.cloneNode(true);
+        if(portrait){
+          const image=portrait.querySelector('img');image.alt='';image.addEventListener('error',()=>portrait.remove());
+          root.append(portrait);
+        }
+        make('strong',d.name,root);
+        const rows=new Map([[0,[-1]]]),loose=[],tiers=new Map();
+        const node=i=>i===-1?root:people[i].card;
+        people.forEach(({card,person},i)=>{
+          if(!card.querySelector('img')){
+            const initial=make('span',Array.from(person.name.trim())[0].toLocaleUpperCase());
+            initial.className='btd-initial';initial.setAttribute('aria-hidden','true');card.prepend(initial);
+          }
+          if(levels[i]===null){loose.push(i);return;}
+          if(!rows.has(levels[i]))rows.set(levels[i],[]);
+          rows.get(levels[i]).push(i);
+        });
+        // Keep each generation together and order children under their known parent.
+        const sequence=[...rows.keys()].sort((a,b)=>a-b),rank=new Map();
+        const incoming=new Map();
+        for(const {from,to,gap} of edges){
+          if(gap!==1)continue;
+          if(!incoming.has(to))incoming.set(to,[]);
+          incoming.get(to).push(from);
+        }
+        sequence.forEach((level,ri)=>{
+          const row=make('div',null,stage);row.className='btd-tree-row';
+          if(level===0)row.classList.add('btd-tree-center');
+          const members=rows.get(level);
+          function order(i){
+            const parents=incoming.get(i);
+            return parents?parents.reduce((sum,j)=>sum+(rank.get(j)||0),0)/parents.length:0;
+          }
+          members.sort((a,b)=>order(a)-order(b));
+          members.forEach((i,j)=>{tiers.set(i,{row,ri});rank.set(i,j-(members.length-1)/2);});
+          if(level===0)row.append(root);
+        });
+        if(loose.length){
+          make('h3','Other family',drawing);
+          const grid=make('div',null,drawing);grid.className='btd-family-grid';
+          for(const i of loose)tiers.set(i,{row:grid});
+        }
+        const hasLong=edges.some(e=>e.gap>1);
+        const note=make('div',null,drawing);note.className='btd-tree-key';
+        if(hasLong)make('span','Dotted lines span two or more generations.',note).className='btd-tree-dotted';
+        let details;
+        if(pairs.length){
+          details=make('details');details.className='btd-tree-notes';
+          make('summary','Family connections',details);
+          for(const pair of pairs){
+            const text=pair.from+' · '+pair.label+' · '+pair.to;
+            make('p',text+(pair.note?' — '+pair.note:''),details);
+          }
+        }
+        const hint=make('p','Scroll sideways to see the whole tree.',drawing);hint.className='btd-tree-hint';hint.hidden=true;
+        frame.before(hint);
+        let centered=false;
+        function layout(){
+          if(drawing.hidden||!stage.clientWidth)return;
+          const origin=stage.getBoundingClientRect(),points=new Map();
+          for(const [i,{ri}] of tiers){
+            if(ri==null)continue;
+            const box=node(i).getBoundingClientRect();
+            points.set(i,{x:(box.left+box.right)/2-origin.left,top:box.top-origin.top,bottom:box.bottom-origin.top,ri});
+          }
+          const width=origin.width,height=origin.height;
+          lines.setAttribute('viewBox','0 0 '+width+' '+height);
+          const strokes=document.createDocumentFragment();
+          function draw(path,dashed){
+            const p=document.createElementNS(ns,'path');p.setAttribute('d',path);
+            if(dashed)p.setAttribute('stroke-dasharray','2 5');
+            strokes.append(p);
+          }
+          for(const edge of edges){
+            const a=points.get(edge.from),b=points.get(edge.to);
+            if(!a||!b)continue;
+            if(a.ri===b.ri){
+              const y=Math.min(a.top,b.top)-13;
+              draw('M'+a.x+' '+a.top+' V'+y+' H'+b.x+' V'+b.top,false);
+            }else if(b.ri===a.ri+1){
+              const y=(a.bottom+b.top)/2;
+              draw('M'+a.x+' '+a.bottom+' V'+y+' H'+b.x+' V'+b.top,edge.gap>1);
+            }else{
+              // Longer routes run through the gutter, never through another tile.
+              const side=b.x<width/2?5:width-5;
+              draw('M'+a.x+' '+a.bottom+' v13 H'+side+' V'+(b.top-14)+' H'+b.x+' V'+b.top,true);
+            }
+          }
+          lines.replaceChildren(strokes);
+          const overflow=frame.scrollWidth>frame.clientWidth+2;
+          if(overflow&&!centered){frame.scrollLeft=Math.max(0,points.get(-1).x-frame.clientWidth/2);centered=true;}
+          hint.hidden=!overflow;
+          if(overflow)frame.tabIndex=0;else frame.removeAttribute('tabindex');
+        }
+        // Move the original validated cards between views. Each public link, portrait
+        // and return action remains bound to exactly one person.
+        function show(tree){
+          treeButton.setAttribute('aria-pressed',String(tree));listButton.setAttribute('aria-pressed',String(!tree));
+          drawing.hidden=!tree;for(const part of list)part.hidden=tree;
+          if(tree){
+            for(const members of rows.values())for(const i of members)tiers.get(i).row.append(node(i));
+            for(const i of loose)tiers.get(i).row.append(node(i));
+            layout();
+          }else for(const {card,grid} of people)grid.append(card);
+        }
+        const observer=new ResizeObserver(layout);
+        panel.insertBefore(picker,subject);picker.after(drawing);
+        treeButton.addEventListener('click',()=>show(true));listButton.addEventListener('click',()=>show(false));
+        try{
+          show(true);observer.observe(stage);observer.observe(frame);
+          for(const {card} of people)observer.observe(card);
+          observer.observe(root);
+          if(details){
+            // Both modes use the same relationship notes instead of duplicating
+            // the members' portraits in a second set of unlinked cards.
+            const legacyPairs=panel.querySelector('.btd-public-connections');
+            legacyPairs.replaceWith(details);
+          }
+        }catch{
+          observer.disconnect();show(false);picker.remove();drawing.remove();
+        }
+      }
       async function visitorFamily(){
         // A slow or unavailable connections service must not delay existing family cards.
         const connections=tributeRpc('visitor_connections',{p_device:device}).catch(()=>[]);
@@ -337,11 +568,12 @@
           make('strong',person.name,card);
           if(compact)return;
           if(byId.get(person.id)===person)cards.set(person.id,card);
-          if(person.relationship)make('p',person.relationship,card);
+          if(person.relationship)make('p',person.relationship,card).className='btd-role';
           const dates=[formatDate(person.birth_date),formatDate(person.death_date)].filter(Boolean).join(' – ');
           if(dates)make('p',dates,card);
           if(person.life_status==='living'||person.life_status==='deceased')make('p',person.life_status==='living'?'Living':'Deceased',card);
           if(person.biography)make('p',person.biography,card);
+          return card;
         }
         const ancestors=['Parents','Grandparents','Great-grandparents','Great-great-grandparents'];
         const descendants=['Children','Grandchildren','Great-grandchildren','Great-great-grandchildren'];
@@ -355,13 +587,17 @@
           return /^(child|son|daughter)/.test(match[2])?descendants[level]:ancestors[level];
         }
         const labels=[...ancestors,'Siblings','Spouse / partner',...descendants,'Other family'];
-        const groups=new Map(labels.map(label=>[label,[]]));
+        const groups=new Map(labels.map(label=>[label,[]])),peopleForTree=[],pairs=[];
         for(const person of family)groups.get(groupFor(person.relationship)).push(person);
         for(const [label,people] of groups){
           if(!people.length)continue;
           const group=make('section',null,panel);group.className='btd-family-group';make('h3',label,group);
           const grid=make('div',null,group);grid.className='btd-family-grid';
-          for(const person of people)personCard(grid,person);
+          const level=ancestors.includes(label)?-1-ancestors.indexOf(label):descendants.includes(label)?1+descendants.indexOf(label):label==='Other family'?null:0;
+          for(const person of people){
+            const card=personCard(grid,person);
+            peopleForTree.push({person,level,card,grid,id:byId.get(person.id)===person?person.id:null});
+          }
         }
 
         const relations=new Map([
@@ -373,9 +609,10 @@
         ]);
         let graph;
         for(const link of Array.isArray(advanced.family_links)?advanced.family_links:[]){
-          if(!link||link.share_link===false)continue;
+          if(!link||(link.share_link!==undefined&&link.share_link!==true))continue;
           const from=byId.get(link.member_id),to=byId.get(link.related_id),relation=relations.get(link.relationship);
           if(!from||!to||from===to||!relation)continue;
+          pairs.push({member_id:from.id,related_id:to.id,relationship:link.relationship,from:from.name,to:to.name,label:relation,note:typeof link.note==='string'?link.note.trim():''});
           if(!graph){
             graph=make('section',null,panel);graph.className='btd-public-connections';
             make('h3','Family connections',graph);
@@ -387,6 +624,7 @@
           if(typeof link.note==='string'&&link.note.trim())make('small',link.note,item);
         }
 
+        if(panel)mountFamilyTree(panel,peopleForTree,pairs);
         // Only the public response can authorize a link. Never infer from a name or
         // turn an absent family entry into a standalone link.
         const published=await connections;
