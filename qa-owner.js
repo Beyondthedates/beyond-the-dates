@@ -228,7 +228,7 @@ showMemorial=async function(id){
    if(pubError)throw Error('Publication status unavailable');
    if(pub?.published&&pub.device){
      const header=root.querySelector('.panel p');if(header)header.textContent='Public visitor snapshot · Signature gift';
-     publication.textContent='An approved copy of the life story, timeline and selected photos is visible to anyone who opens the keepsake link. Family tree publication is managed separately; other unselected files remain private. Edits and new uploads are not automatically published. New uploads require a private recovery copy; recovery copies are not independent backups. Keep original media independently.';
+     publication.textContent='An approved copy of the life story, timeline and selected photos is visible to anyone who opens the keepsake link. Family portraits are shared through Family Tree. A photo can appear there even when it is unchecked in Publish & Design. Edits and new uploads are not automatically published. New uploads require a private recovery copy; recovery copies are not independent backups. Keep original media independently.';
      const support=privatePanel.querySelector('a');
      const link=el('a','View memorial',{href:'https://beyondthedates.life/qa-visit.html?device='+encodeURIComponent(pub.device),target:'_blank',rel:'noopener noreferrer'});privatePanel.insertBefore(link,support);
      privatePanel.insertBefore(button('Make memorial private',()=>run(async mark=>{if(!confirm('Make the visitor memorial private? Your original memorial and files will remain saved.'))return;const {error}=await client.rpc('btd_pilot_unpublish',{p_memorial_id:id});if(error)throw Error('Could not make the memorial private. Please contact support.');if(valid(mark)){await showMemorial(id);say('Memorial is now private.');}}),'secondary'),support);
@@ -265,7 +265,9 @@ showMemorial=async function(id){
   choices.append(el('h3','Choose photos to share'));
   const selected=new Set(pub.selected_photo_ids||[]), available=Array.isArray(pub.available_photos)?pub.available_photos:[], checks=[];
   if(!available.length)choices.append(el('p','To share a photo here, add a JPEG in Photos & Media. Other formats can still appear in your private preview.'));
-  else choices.append(el('p','Tap a picture to look closer. Check the box beneath it to share it. Only checked photos can be used in the header.'));
+  else choices.append(el('p','Check photos for the gallery or header. Tap a picture to look closer.'),
+   el('p','For a portrait that belongs only in the family tree, leave its box unchecked here. Share it through Family Tree.',{class:'btd-help-note'}));
+  const portraits=familyPortraitIds(extra?.entries,extra?.entry_details);
   const eligible=available.map(photo=>({...photo,kind:'photo'}));
   const chooser=eligible.length?privateGallery(choices,current,eligible,catalog.details):null;
   const photoTitle=selectorTitles(catalog.files,eligible,catalog.details);
@@ -274,6 +276,11 @@ showMemorial=async function(id){
     const row=el('div',null,{class:'row'}),title=photoTitle(photo);
     row.append(chooser.card(photo,true));
     const input=box(title==='Your photo'?'Share this photo':title,selected.has(photo.id),row);
+    if(portraits.has(photo.id)){
+     const badge=el('small',null,{class:'btd-help-note'});
+     const explain=()=>badge.textContent=input.checked?'Family portrait · Also selected for the gallery or header.':'Family portrait · Share separately in Family Tree.';
+     input.addEventListener('change',explain);explain();row.append(badge);
+    }
     checks.push({photo,input,title});grid.append(row);
   }
   const galleryVisible=box('Show selected photos in the gallery',design.show_gallery!==false,choices);
@@ -467,7 +474,7 @@ showMemorial=async function(id){
  try{
   const {data,error}=await client.rpc('btd_pilot_owner_family',{p_memorial_id:id});
   if(error||!data||!valid(current))return;
-  const p=panel('Public family tree','Select the people to show with their saved relationship labels and any approved details or portraits. A connection appears only when you share it and both people. Photos you publish separately can still appear in the gallery or header.');
+  const p=panel('Public family tree','Select the people to show with their saved relationships and approved details or portraits. Connections require both people and the connection to be shared. Publishing a portrait here leaves the gallery and header unchanged.');
   const publ=Array.from(root.querySelectorAll('.panel')).find(x=>x.querySelector('h2')?.textContent==='Public memorial');
   if(publ)root.insertBefore(p,publ.nextSibling);
   else root.insertBefore(p,root.children[2]||null);
@@ -930,17 +937,18 @@ function savedEntryDetails(p,d,id,kind,publication){
   const list=el('ol');
   for(const line of [
    'Choose a portrait, check the portrait box and tap Save family details.',
-   'In Publish & Design, select the same photo and publish your choices. Check the other selections before publishing.',
-   'Return to Family Tree, tap Manage who appears publicly, select the person and publish the family entries.'
+   'In Family Tree, tap Manage who appears publicly and check the people you want visitors to see.',
+   'Tap Publish selected family entries and confirm. This shares the portrait beside the person in the family tree.'
   ])list.append(el('li',line));
-  steps.append(el('summary','How to share a portrait'),list);
+  steps.append(el('summary','How to share a portrait'),list,el('p','For a family portrait only, leave this picture unchecked in Publish & Design.'));
   const visibility=el('p','',{class:'muted'});
   editor.append(steps,visibility);
   const remove=button('Remove portrait',()=>{photo.value='';changePhoto();},'secondary');
   const reset=button('Undo photo changes',()=>loadPortrait(saved()),'secondary');
   const retry=button('Retry preview',()=>preview(),'secondary');
   actions.append(remove,reset,retry);
-  const approved=e=>!!e.photo_id&&!!(e.include_portrait??e.include_details);
+  const sharedElsewhere=id=>publication?.published===true&&publication.selected_photo_ids?.includes(id)===true;
+  const approved=e=>!!e.photo_id&&(e.include_portrait??(e.include_details===true&&sharedElsewhere(e.photo_id)));
   function resetState(){
    const e=saved();
    reset.hidden=!pending&&(missing||((e.photo_id||'')===photo.value&&approved(e)===portraitConsent.checked));
@@ -956,7 +964,7 @@ function savedEntryDetails(p,d,id,kind,publication){
   }
   function dispose(){discard();privateViews.delete(dispose);}
   privateViews.add(dispose);
-  // The public gallery accepts JPEG portraits. Convert supported phone images
+  // The family tree accepts JPEG portraits. Convert supported phone images
   // locally before sending a copy, without changing the source on the device.
   async function asJPEG(image,file,mime){
    if(mime==='image/jpeg')return file;
@@ -1012,7 +1020,7 @@ function savedEntryDetails(p,d,id,kind,publication){
      choice.file=ready;frame.hidden=false;if(save)save.disabled=false;
      portraitConsent.disabled=false;portraitConsent.parentElement.hidden=false;
      note.textContent='Preview for '+name+'. Tap Save family details below to save this '+(jpeg?'photo':'JPEG copy')+' privately.';
-     visibility.hidden=false;visibility.textContent='A new portrait also goes into Photos & Media. If you publish it in the gallery, visitors can see it there even if this person is private.';
+     visibility.hidden=false;visibility.textContent='A copy stays in your private Photos & Media. Sharing a portrait in Family Tree leaves the gallery and header unchanged.';
     }catch{failed();}
    };
    frame.replaceChildren(image);image.src=url;
@@ -1026,9 +1034,11 @@ function savedEntryDetails(p,d,id,kind,publication){
    portraitConsent.parentElement.hidden=!item;
    portraitConsent.disabled=!item;
    visibility.hidden=!item;
-   visibility.textContent=publication?.published&&publication.selected_photo_ids?.includes(photo.value)?
-    'This photo is selected for public sharing. Hiding this person does not remove the photo from a public gallery or header.':
-    'If you publish the photo in the gallery, visitors can see it there even when this family member is private.';
+   const entry=saved();
+   const legacy=entry.photo_id===photo.value&&entry.include_portrait==null&&entry.include_details===true;
+   visibility.textContent=(legacy?'For this older portrait, check the portrait box and tap Save family details again to allow family-only sharing. ':'')+(sharedElsewhere(photo.value)?
+    'This photo is also shared through Publish & Design. To keep it in the family tree only, uncheck it there and publish those changes. Check your header before confirming.':
+    'Publish this portrait in Family Tree. Keep it unchecked in Publish & Design to leave it out of the gallery and header.');
    if(missing){note.textContent='The saved portrait is unavailable. Replace it or remove it before saving.';return;}
    if(!item){note.textContent=saved().photo_id?'Save family details to remove this portrait. Your original photo stays in Photos & Media.':'No portrait selected.';return;}
    note.textContent='Loading private preview…';
@@ -1312,7 +1322,12 @@ function previewPrivateMemorial(overview,d,saved,current,pub={},extras={},activi
   const dlg=el('dialog',null,{class:'btd-private-preview','aria-label':living?'Private Living Legacy preview':'Private memorial preview'});
   if(!dlg.showModal){say('Please open this dashboard in Safari or Chrome to preview your keepsake.');return;}
   const design=d.design||{},files=saved.media||[],entries=saved.entries||[];
-  const gallery=privateGallery(dlg,current,files,d.media_details||[],true);
+  // Preview ordinary drafts, but keep a family portrait on its own card
+  // unless the owner has selected it separately for the gallery.
+  const portraits=familyPortraitIds(entries,d.entry_details);
+  const selected=new Set(design.show_gallery===false?[]:pub.selected_photo_ids||[]);
+  const galleryPhotos=files.filter(m=>m.kind==='photo'&&(!portraits.has(m.id)||selected.has(m.id)));
+  const gallery=privateGallery(dlg,current,files,d.media_details||[],true,galleryPhotos);
   const bar=el('div',null,{class:'btd-preview-bar'}),barCopy=el('div');
   barCopy.append(el('strong','Private preview'),el('small','Includes unpublished memories'));
   bar.append(barCopy,button('Close preview',()=>dlg.close(),'secondary'));
@@ -1367,7 +1382,7 @@ function previewPrivateMemorial(overview,d,saved,current,pub={},extras={},activi
   }
   entrySection('timeline','Life Timeline');
   for(const [kind,text] of [['photo','Photographs'],['video','Videos'],['audio','Voice Recordings']]){
-   const group=files.filter(m=>m.kind===kind);if(!group.length)continue;
+   const group=kind==='photo'?galleryPhotos:files.filter(m=>m.kind===kind);if(!group.length)continue;
    const section=panelFor(text,'media'),grid=el('div',null,{class:kind==='photo'?'btd-draft-photos':'btd-draft-recordings'});
    for(const m of group)grid.append(gallery.card(m));
    if(kind==='photo')section.append(el('p','Tap a photograph to enlarge it.',{class:'btd-photo-hint'}));
@@ -1433,8 +1448,12 @@ function mediaName(item,files,details=[]){
  const position=files.filter(x=>x.kind===kind).findIndex(x=>x===item||item.id&&x.id===item.id);
  return position<0?word:word+' '+(position+1);
 }
-function privateGallery(container,mark,files,details=[],inPreview=false){
- const cache=new Map(),tasks=[],watched=new Map(),photos=files.filter(m=>m.kind==='photo'),labels=new Map();
+function familyPortraitIds(entries=[],details=[]){
+ const familyIds=new Set((entries||[]).filter(e=>e.kind==='family'&&e.id).map(e=>e.id));
+ return new Set((details||[]).filter(e=>e.photo_id&&familyIds.has(e.entry_id)).map(e=>e.photo_id));
+}
+function privateGallery(container,mark,files,details=[],inPreview=false,galleryPhotos=files.filter(m=>m.kind==='photo')){
+ const cache=new Map(),tasks=[],watched=new Map(),labels=new Map();
  let active=0,disposed=false,viewer=null;
  const alive=()=>!disposed&&valid(mark)&&container.isConnected&&(!inPreview||container.open);
  const observer=typeof IntersectionObserver==='function'?new IntersectionObserver(entries=>{
@@ -1475,6 +1494,8 @@ function privateGallery(container,mark,files,details=[],inPreview=false){
  function title(item){return mediaName(item,files,details);}
  function viewPhoto(item){
   if(!alive()||viewer)return;
+  // A portrait outside the gallery can still be enlarged from its own card.
+  const photos=galleryPhotos.includes(item)?galleryPhotos:[item];
   const box=el('dialog',null,{class:'btd-photo-viewer','aria-label':'Photographs'});
   viewer=box;
   const count=el('p',null,{'aria-live':'polite'}),photo=el('img',null,{draggable:'false'}),note=el('p',null,{role:'status'}),controls=el('div',null,{class:'btd-photo-buttons'});
