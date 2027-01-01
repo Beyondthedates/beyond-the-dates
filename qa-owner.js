@@ -198,7 +198,7 @@ async function showMemorial(id){const mark=epoch;const life=await rpc('preservat
  const mf=formFor(media,'Upload file',async mark=>{
   const selected=file.files?.[0];file.disabled=true;
   let result;
-  try{result=await ownerUploadFile(id,selected,null,say);}
+  try{result=await ownerUploadFile(id,selected,null,say,file);}
   finally{file.disabled=false;}
   file.value='';
   if(result.duplicate===true)return showExistingMedia(id,result.id,mark,file);
@@ -909,16 +909,18 @@ function renderCollabSubmissions(p,items,id,reviewer,refresh,current){
 }
 // A new selection matched existing content. Keep the current form and all edits.
 // The server returns only an ID. Look it up again before displaying private media.
-function showExistingMedia(id,mediaId,mark,picker,{submission=false,notify=say}={}){
+function showExistingMedia(id,mediaId,mark,picker,{submission=false,notify=say,possible=false}={}){
  if(!valid(mark)||!picker.isConnected)return;
- const title=submission?'Already submitted':'Already in your memories';
- const message=(submission?'You already submitted this file.':'This file has already been saved.')+' No additional storage was used.';
+ const title=possible?(submission?'You may have submitted this file':'This may already be in your memories'):(submission?'Already submitted':'Already in your memories');
+ const message=possible
+  ?(submission?'You submitted a file with the same name and size, but its contents differ. No extra copy has been submitted.':'A file with the same name and size is already saved, but its contents differ. No extra copy has been saved.')
+  :(submission?'You already submitted this file.':'This file has already been saved.')+' No additional storage was used.';
  notify(title+'. '+message);
  const box=el('dialog',null,{class:'btd-duplicate','aria-labelledby':'btd-duplicate-title','aria-describedby':'btd-duplicate-note'});
  if(typeof box.showModal!=='function')return;
  const heading=el('h2',title,{id:'btd-duplicate-title',tabindex:'-1',autofocus:''});
  const actions=el('div',null,{class:'btd-duplicate-actions'}),content=el('div',null,{role:'status'});
- const close=button('Close',()=>box.close(),submission?'':'secondary');
+ const close=button(possible?'Cancel':'Close',()=>box.close(),possible||submission?'':'secondary');
  const active=()=>valid(mark)&&box.isConnected&&box.open&&picker.isConnected;
  let gallery;
  if(!submission){
@@ -942,19 +944,44 @@ function showExistingMedia(id,mediaId,mark,picker,{submission=false,notify=say}=
   actions.append(view);
  }
  actions.append(close);
+ if(possible){
+  box.classList.add('btd-possible');
+  heading.removeAttribute('autofocus');close.setAttribute('autofocus','');
+  actions.append(button(submission?'Submit as a different file':'Save as a different file',()=>{
+   if(active())box.close('different');
+  },'secondary'));
+ }
  box.append(heading,el('p',message,{id:'btd-duplicate-note'}),actions,content);
- box.addEventListener('close',()=>{
-  gallery?.dispose();box.remove();
-  if(valid(mark)&&picker.isConnected)picker.focus({preventScroll:true});
- },{once:true});
  root.append(box);box.showModal();
+ // Exact matches are informational. A possible match pauses this upload until
+ // an explicit choice. Revoking access or leaving the form always cancels it.
+ let decide;
+ const decision=possible?new Promise(resolve=>{decide=resolve;}):undefined;
+ function dispose(){
+  privateViews.delete(dispose);
+  gallery?.dispose();box.remove();
+  decide?.(false);
+ }
+ privateViews.add(dispose);
+ box.addEventListener('close',()=>{
+  const current=valid(mark)&&picker.isConnected&&box.isConnected;
+  decide?.(current&&box.returnValue==='different');
+  dispose();
+  if(!current)return;
+  if(!possible)picker.focus({preventScroll:true});
+  else if(box.returnValue!=='different')requestAnimationFrame(()=>{
+   if(valid(mark)&&picker.isConnected)(picker.closest('.btd-quick-dialog')?.querySelector('.btd-quick-preview button')||picker).focus({preventScroll:true});
+  });
+ },{once:true});
+ return decision;
 }
 // A POST may have committed even if its response never reached this screen.
 // Keep the selection for recovery. Only retry an uncertain POST after review.
 const unconfirmedMedia=new WeakSet();
 // One ID per selected File, including a retry when the original response was lost.
 const uploadAttempts=new WeakMap();
-async function sendSelectedFile(endpoint,options,where){
+async function sendSelectedFile(endpoint,options,where,picker,notify=say){
+ const mark=epoch;
  const file=options.body;
  options.headers['x-file-bytes']=String(file.size);
  if(!uploadAttempts.has(file)){
@@ -969,10 +996,24 @@ async function sendSelectedFile(endpoint,options,where){
  if(unconfirmedMedia.has(file)&&!confirm('This file may already be saved. Have you checked '+where+' and confirmed it is missing? Choose OK to send it again.'))throw Error(warning);
  const uncertain=()=>{unconfirmedMedia.add(file);return Error(warning);};
  let response,result;
- try{response=await fetch(API+'/functions/v1/'+endpoint,options);}
- catch{throw uncertain();}
- if(response.status===413)throw Error('Choose a smaller file. The individual-file limit is 50 MB.');
- try{result=await response.json();}catch{throw uncertain();}
+ async function send(){
+  try{response=await fetch(API+'/functions/v1/'+endpoint,options);}
+  catch{throw uncertain();}
+  if(response.status===413)throw Error('Choose a smaller file. The individual-file limit is 50 MB.');
+  try{result=await response.json();}catch{throw uncertain();}
+ }
+ await send();
+ if(response.status===409&&result?.possible_duplicate===true&&typeof result.id==='string'&&result.id.trim()&&
+    ['photo','video'].includes(options.headers['x-media-kind'])&&valid(mark)&&picker?.isConnected){
+  unconfirmedMedia.delete(file);
+  const submission=endpoint==='pilot-collab-media';
+  const confirmed=await showExistingMedia(options.headers['x-memorial-id'],result.id,mark,picker,{submission,notify,possible:true});
+  if(!confirmed||!valid(mark)||!picker.isConnected)throw Error(submission?'No new copy was submitted.':'No new copy was added.');
+  // Keep the same file and request ID. This consent applies only to this send.
+  options.headers['x-confirm-different']='yes';
+  notify(submission?'Submitting file… keep this screen open.':'Uploading… keep this screen open.');
+  await send();
+ }
  if(!response.ok){
   if(response.status>=500||response.status===408)throw uncertain();
   if(result?.error==='Upload interrupted')throw Error('Upload interrupted. Reconnect, then try the selected file again.');
@@ -982,14 +1023,14 @@ async function sendSelectedFile(endpoint,options,where){
  unconfirmedMedia.delete(file);
  return result;
 }
-async function uploadFamilyFile(id,file){
+async function uploadFamilyFile(id,file,picker){
  if(!file||file.size<1||file.size>50*1048576)throw Error('Choose one file up to 50 MB.');
  let mime=(file.type||'').toLowerCase();const extensions={jpg:'image/jpeg',jpeg:'image/jpeg',png:'image/png',gif:'image/gif',webp:'image/webp',heic:'image/heic',heif:'image/heif',mov:'video/quicktime',mp4:'video/mp4',webm:'video/webm',m4a:'audio/mp4',wav:'audio/wav',mp3:'audio/mpeg',aac:'audio/aac',ogg:'audio/ogg'};
  if(mime==='audio/x-m4a')mime='audio/mp4';if(!mime||mime==='application/octet-stream')mime=extensions[file.name.split('.').pop().toLowerCase()]||'';
  const kind=mime.startsWith('image/')?'photo':mime.startsWith('video/')?'video':mime.startsWith('audio/')?'audio':null;if(!kind)throw Error('Choose a supported photo, video or audio file.');
  const {data,error}=await client.auth.getSession();if(error||!data.session)throw Error('Sign in again.');
  say('Submitting file… keep this screen open.');
- return sendSelectedFile('pilot-collab-media',{method:'POST',headers:{authorization:'Bearer '+data.session.access_token,apikey:KEY,'content-type':mime,'x-memorial-id':id,'x-media-kind':kind,'x-file-label':encodeURIComponent(file.name.slice(0,150))},body:file},'Your submissions on the refreshed shared memorial');
+ return sendSelectedFile('pilot-collab-media',{method:'POST',headers:{authorization:'Bearer '+data.session.access_token,apikey:KEY,'content-type':mime,'x-memorial-id':id,'x-media-kind':kind,'x-file-label':encodeURIComponent(file.name.slice(0,150))},body:file},'Your submissions on the refreshed shared memorial',picker);
 }
 async function showCollaborator(id){
  const mark=epoch,d=await collabCall('dashboard',{p_mid:id});if(!valid(mark)||!d)return;
@@ -1005,7 +1046,7 @@ async function showCollaborator(id){
  const mf=formFor(add,'Submit photo, video or recording',async m=>{
   const selected=file.files?.[0];file.disabled=true;
   let result;
-  try{result=await uploadFamilyFile(id,selected);}finally{file.disabled=false;}
+  try{result=await uploadFamilyFile(id,selected,file);}finally{file.disabled=false;}
   file.value='';
   if(result.duplicate===true)return showExistingMedia(id,result.id,m,file,{submission:true});
   await refreshAfterContribution(m,()=>showCollaborator(id),'File submitted for private review.');});
@@ -1060,7 +1101,7 @@ function savedEntryDetails(p,d,id,kind,publication){
   try{
    if(choice){
     if(!choice.uploaded){
-     const upload=await ownerUploadFile(id,choice.file,'photo',message=>{if(current())portraitNote.textContent=message;});
+     const upload=await ownerUploadFile(id,choice.file,'photo',message=>{if(current())portraitNote.textContent=message;},select);
      if(!current())return;
      if(upload?.saved!==true||typeof upload.id!=='string'||!upload.id.trim())throw Error('Upload could not be confirmed. Check Photos & Media before trying again.');
      choice.uploaded=upload.id;choice.reused=upload.duplicate===true;
@@ -2115,7 +2156,7 @@ function quickStartLaunch(overview,id,current,select){
  box.append(launch,timelineGuide(()=>{if(valid(current)&&overview.isConnected)select('timeline');}));overview.prepend(box);
  if(quickStartNew.delete(id)){const go=()=>{if(valid(current)&&overview.isConnected)openOwnerQuickStart(id,current,select,overview);};setTimeout(go,0);}
 }
-async function ownerUploadFile(id,f,expectedKind=null,onProgress=say){
+async function ownerUploadFile(id,f,expectedKind=null,onProgress=say,picker){
  if(!f||f.size<1||f.size>50*1048576)throw Error('Choose one file up to 50 MB.');
  let mime=(f.type||'').toLowerCase().split(';')[0].trim();
  const extensions={jpg:'image/jpeg',jpeg:'image/jpeg',png:'image/png',gif:'image/gif',webp:'image/webp',heic:'image/heic',heif:'image/heif',mov:'video/quicktime',mp4:'video/mp4',webm:'video/webm',m4a:'audio/mp4',wav:'audio/wav',mp3:'audio/mpeg',aac:'audio/aac',ogg:'audio/ogg'};
@@ -2125,7 +2166,7 @@ async function ownerUploadFile(id,f,expectedKind=null,onProgress=say){
  if(!kind||expectedKind&&kind!==expectedKind)throw Error('Choose a supported '+(expectedKind==='photo'?'photo':expectedKind==='audio'?'audio recording':expectedKind==='video'?'video':'photo, video or audio file')+'.');
  const {data,error}=await client.auth.getSession();if(error||!data.session)throw Error('Sign in again.');
  onProgress('Uploading… keep this screen open.');
- return sendSelectedFile('private-gift-media',{method:'POST',headers:{authorization:'Bearer '+data.session.access_token,apikey:KEY,'content-type':mime,'x-memorial-id':id,'x-media-kind':kind,'x-file-label':encodeURIComponent((f.name||'Memory').slice(0,150))},body:f},'Photos & Media on the refreshed dashboard');
+ return sendSelectedFile('private-gift-media',{method:'POST',headers:{authorization:'Bearer '+data.session.access_token,apikey:KEY,'content-type':mime,'x-memorial-id':id,'x-media-kind':kind,'x-file-label':encodeURIComponent((f.name||'Memory').slice(0,150))},body:f},'Photos & Media on the refreshed dashboard',picker,onProgress);
 }
 async function openOwnerQuickStart(id,current,select,overview){
  if(!valid(current)||!overview.isConnected||overview.querySelector('.btd-quick-dialog'))return;
@@ -2253,7 +2294,7 @@ async function openOwnerQuickStart(id,current,select,overview){
     if(!pending){status('Choose a file or skip this step.',true);return;}
     pick.disabled=true;
     let result;
-    try{result=await ownerUploadFile(id,pending,kind,status);}
+    try{result=await ownerUploadFile(id,pending,kind,status,pick);}
     finally{pick.disabled=false;}
     if(result.duplicate===true){
      resetPreview();showExistingMedia(id,result.id,current,pick,{notify:status});
