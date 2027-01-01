@@ -59,6 +59,18 @@
   if (!device || !uuid.test(device)) return;
   const main = document.querySelector('main');
   if (!main) return;
+  // A one-hop hint for this history entry. Never accept a URL or name from the hint.
+  const treeHash='#btd-family-tree';
+  const returningToTree=location.hash===treeHash;
+  const fromPrefix='#family-from=';
+  let familyFrom='';
+  if(location.hash?.startsWith(fromPrefix)){
+    const hint=location.hash.slice(fromPrefix.length);
+    if(uuid.test(hint))familyFrom=hint.toLowerCase();
+    try{history.replaceState({btdSource:familyFrom},'',location.pathname+location.search);}catch{}
+  }else if(typeof history!=='undefined'&&typeof history.state?.btdSource==='string'){
+    familyFrom=history.state.btdSource;
+  }
   const robots = document.createElement('meta');
   robots.name = 'robots'; robots.content = 'noindex,nofollow'; document.head.append(robots);
   const TRIBUTE_KEY='sb_publishable_6IhwbOS6dgVi_TWIsfXmQw_08vU-vc_';
@@ -77,7 +89,10 @@
     .btd-family-person p{white-space:pre-line}
     .btd-family-person .btd-family-visit{display:flex;align-items:center;justify-content:center;gap:6px;width:fit-content;max-width:100%;min-height:46px;margin:12px auto 0;padding:10px 12px;border:1px solid #d1ac67;border-radius:8px;background:linear-gradient(#f2d595,#c69e59);color:#271b0c;font:700 15px/1.35 Arial,sans-serif;text-decoration:none}
     .btd-family-visit::after{content:"›";font:600 20px/1 Georgia,serif}
-    .btd-family-visit:focus-visible{outline:3px solid #fff2d4;outline-offset:3px}
+    .btd-family-visit:focus-visible,.btd-family-back:focus-visible{outline:3px solid #fff2d4;outline-offset:3px}
+    .btd-family-back{display:flex;align-items:center;gap:12px;width:fit-content;max-width:100%;min-height:48px;padding:10px 16px;margin:0 0 16px;border:1px solid #c5a66c;border-radius:10px;background:linear-gradient(#292217,#100e0c);color:#f6d998;text-align:left;font:700 16px/1.3 Arial,sans-serif;text-decoration:none;overflow-wrap:anywhere}
+    .btd-family-back::before{content:"";display:block;flex:none;width:10px;height:10px;border-left:2px solid;border-bottom:2px solid;transform:rotate(45deg)}
+    .btd-family-back:hover{background:#3c301e}
     .btd-linked-memorials .btd-family-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr))}
     .btd-family-portrait[hidden]{display:none}
     .btd-public-connections{display:grid;gap:20px;text-align:center}
@@ -120,6 +135,7 @@
       document.title = d.name + ' | Beyond the Dates';
       section.replaceChildren();
       section.style.cssText='padding:clamp(20px,4vw,48px) 18px;text-align:center;max-width:1050px;margin:auto;';
+      const returnSlot=familyFrom?make('div',null,section):null;
       const cover=make('div',null,section);cover.className='btd-cover '+(d.theme==='navy_red'?'navy-red':'');
       if(validPhoto(design.background_id)){cover.style.backgroundImage='linear-gradient(0deg,#120f0cdd,#120f0c55),url("'+endpoint+'&photo='+encodeURIComponent(design.background_id)+'")';cover.style.backgroundSize='cover';cover.style.backgroundPosition='center';}
       const hasCover=validPhoto(d.cover_photo_id);
@@ -287,6 +303,13 @@
         function openTree(){
           const tree=block('Family tree','btd-family-tree','Family Tree');
           make('p',d.name,tree).className='btd-family-subject';
+          // The browser can try to jump to the fragment before the tree exists.
+          if(returningToTree)Promise.resolve().then(()=>{
+            if(location.hash!==treeHash || (typeof window!=='undefined' && window.scrollY>0))return;
+            tree.tabIndex=-1;
+            tree.focus?.({preventScroll:true});
+            tree.scrollIntoView?.({block:'start'});
+          });
           return tree;
         }
         let panel=family.length?openTree():null;
@@ -405,6 +428,20 @@
           visit.href='./qa-visit.html?device='+encodeURIComponent(key);
           visit.setAttribute('aria-label',label+' for '+item.name.trim());
           visit.referrerPolicy='no-referrer';
+          // Keep copy-link and new-tab actions clean. Only a same-tab visit needs a return path.
+          visit.addEventListener('click',event=>{
+            if(event.defaultPrevented||event.button>0||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;
+            event.preventDefault();
+            location.assign(visit.href+fromPrefix+device.toLowerCase());
+          });
+          // The return destination must itself be an eligible public card on this page.
+          if(key===familyFrom && returnSlot){
+            const back=make('a','Back to Family Tree',returnSlot);
+            back.className='btd-family-back';
+            back.href=visit.href+treeHash;
+            back.setAttribute('aria-label','Back to Family Tree for '+item.name.trim());
+            back.referrerPolicy='no-referrer';
+          }
         }
       }
       const extraEndpoint='https://cdsheejmzxkegauaolib.supabase.co/functions/v1/pilot-memorial-extras?device='+encodeURIComponent(device);
