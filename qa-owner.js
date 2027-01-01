@@ -908,9 +908,19 @@ function renderCollabSubmissions(p,items,id,reviewer,refresh,current){
 // A POST may have committed even if its response never reached this screen.
 // Keep the selection for recovery. Only retry an uncertain POST after review.
 const unconfirmedMedia=new WeakSet();
+// One ID per selected File, including a retry when the original response was lost.
+const uploadAttempts=new WeakMap();
 async function sendSelectedFile(endpoint,options,where){
  const file=options.body;
  options.headers['x-file-bytes']=String(file.size);
+ if(!uploadAttempts.has(file)){
+  if(!globalThis.crypto?.getRandomValues)throw Error('Please open this page in an up-to-date browser before uploading.');
+  const bytes=crypto.getRandomValues(new Uint8Array(16));
+  bytes[6]=(bytes[6]&15)|64;bytes[8]=(bytes[8]&63)|128;
+  const hex=Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');
+  uploadAttempts.set(file,[hex.slice(0,8),hex.slice(8,12),hex.slice(12,16),hex.slice(16,20),hex.slice(20)].join('-'));
+ }
+ options.headers['x-upload-request']=uploadAttempts.get(file);
  const warning='We couldn’t confirm the upload. Check '+where+' before trying again to avoid a duplicate. If you’re unsure, contact support.';
  if(unconfirmedMedia.has(file)&&!confirm('This file may already be saved. Have you checked '+where+' and confirmed it is missing? Choose OK to send it again.'))throw Error(warning);
  const uncertain=()=>{unconfirmedMedia.add(file);return Error(warning);};
