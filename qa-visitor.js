@@ -286,16 +286,20 @@
         // name, portrait or relationship to the subject of this page.
         const byId=new Map();
         for(const person of family){
-          if(uuid.test(person.id||''))byId.set(person.id,byId.has(person.id)?null:person);
+          if(typeof person.id==='string'&&uuid.test(person.id))byId.set(person.id,byId.has(person.id)?null:person);
         }
         function personCard(parent,person,compact=false){
           const card=make(compact?'div':'article',null,parent);card.className='btd-family-person';
-          if(byId.get(person.id)===person&&validPhoto(person.photo_id)){
+          // Family-only portraits must match a published person and photo on
+          // the server. Older portraits still require a shared gallery photo.
+          const scoped=person.portrait_scope==='family';
+          if(byId.get(person.id)===person&&typeof person.photo_id==='string'&&
+             (scoped?uuid.test(person.photo_id):validPhoto(person.photo_id))){
             const img=make('img',null,card);
             img.alt='Portrait of '+person.name;img.className='btd-family-portrait';
             img.loading='lazy';img.referrerPolicy='no-referrer';
             img.addEventListener('error',()=>{img.hidden=true;});
-            img.src=endpoint+'&photo='+encodeURIComponent(person.photo_id);
+            img.src=endpoint+'&photo='+encodeURIComponent(person.photo_id)+(scoped?'&member='+encodeURIComponent(person.id):'');
           }
           make('strong',person.name,card);
           if(compact)return;
