@@ -212,8 +212,16 @@
           groups.get(group).push(person);
         }
         for(const [label,people] of groups){if(!people.length)continue;const group=make('section',null,panel);group.className='btd-family-group';make('h3',label,group);const grid=make('div',null,group);grid.className='btd-family-grid';for(const person of people){const card=make('article',null,grid);card.className='btd-family-person';oakCards.set(person,card);if(validPhoto(person.photo_id)){const img=make('img',null,card);img.src=endpoint+'&photo='+encodeURIComponent(person.photo_id);img.alt='Family member portrait';img.loading='lazy';img.className='btd-family-portrait';}make('strong',person.name,card);if(person.relationship)make('p',person.relationship,card);const dates=[formatDate(person.birth_date),formatDate(person.death_date)].filter(Boolean).join(' – ');if(dates)make('p',dates,card);if(person.life_status&&person.life_status!=='unknown')make('p',person.life_status==='living'?'Living':'Deceased',card);if(person.biography)make('p',person.biography,card);}}
-        const byId=new Map();
-        for(const person of family)if(uuid.test(person.id||''))byId.set(person.id,byId.has(person.id)?null:person.name);
+        const byId=new Map(),keys=new Map();
+        for(const person of family){
+          if(typeof person.id!=='string'||!uuid.test(person.id))continue;
+          const key=person.id.toLowerCase();
+          if(keys.has(key)){
+            byId.delete(keys.get(key));
+            continue;
+          }
+          keys.set(key,person.id);byId.set(person.id,person.name);
+        }
         const links=(Array.isArray(advanced.family_links)?advanced.family_links:[]).filter(l=>l&&(l.share_link===undefined||l.share_link===true)&&l.member_id!==l.related_id&&byId.get(l.member_id)&&byId.get(l.related_id));
         if(links.length){make('h3','Family connections',panel);const graph=make('div',null,panel);graph.className='btd-public-connections';for(const l of links){const item=make('div',null,graph);item.className='btd-public-connection';make('strong',byId.get(l.member_id),item);make('span',l.relationship+' of',item);make('strong',byId.get(l.related_id),item);if(l.note)make('small',l.note,item);}}
         if(typeof window!=='undefined'&&window.BTDLivingOak){

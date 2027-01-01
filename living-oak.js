@@ -46,9 +46,18 @@ function planOak(people,links){
     if(blocked.has(key)||seen.has('parent:'+b+'/'+a))continue;
     adjacent[a].push([b,1]);adjacent[b].push([a,-1]);
   }
+  // Non-adjacent kinship can contradict a tentative generation. Use it
+  // only to check consistency, never as a substitute for a missing parent.
+  const constraints=adjacent.map(row=>row.slice());
+  for(const {from,to,relationship} of pairs){
+    const depth=['sibling','parent','grandparent','great-grandparent','great-great-grandparent'].indexOf(relationship.replace(/child$/,'parent'));
+    if(depth<0||depth===1)continue;
+    const step=relationship.endsWith('child')?-depth:depth;
+    constraints[from].push([to,step]);constraints[to].push([from,-step]);
+  }
   const offsets=people.map(()=>null);
   for(let start=0;start<people.length;start++){
-    if(offsets[start]!==null||!adjacent[start].length)continue;
+    if(offsets[start]!==null||!constraints[start].length)continue;
     const component=[start],anchors=[];
     let origin=null,conflict=false;
     offsets[start]=0;
@@ -58,7 +67,7 @@ function planOak(people,links){
         if(origin!==null&&origin!==expected)conflict=true;
         origin=expected;anchors.push(i);
       }
-      for(const [j,step] of adjacent[i]){
+      for(const [j,step] of constraints[i]){
         const proposed=offsets[i]+step;
         if(offsets[j]===null){offsets[j]=proposed;component.push(j)}
         else if(offsets[j]!==proposed)conflict=true;
@@ -281,6 +290,7 @@ function mount({panel,subject,people,links,portrait,cards=[],privateDraft=false}
     header.querySelector('.oak-reset')?.remove();
     if(focused!==null)control(header,'oak-reset','Show full tree',()=>focusBranch(null));
     if(focused===null)for(const lev of [-4,-3,-2])group(upper,at(lev).filter(roots),lev);
+    if(focused!==null&&levels[focused]<-1)group(upper,[focused],levels[focused]);
     const parentsHere=focused===null?at(-1):levels[focused]===-1?[focused]:[];
     group(upper,parentsHere,-1,parentsHere.length<=3);
     const center=div(upper,'oak-center');
@@ -290,7 +300,7 @@ function mount({panel,subject,people,links,portrait,cards=[],privateDraft=false}
       nearPeers.forEach((i,k)=>member(k<Math.ceil(nearPeers.length/2)?left:right,i,'peer'));
       group(lower,peerIds.slice(4),0);
       for(const lev of [1,2,3,4,null])group(lower,at(lev).filter(roots),lev);
-    }else if(levels[focused]!==-1)group(lower,[focused],levels[focused]);
+    }else if(levels[focused]>0)group(lower,[focused],levels[focused]);
     status.textContent=focused!==null?short(focused)+'’s branch':name(-1).split(/\s+/)[0]+' and '+people.length+(people.length===1?' relative':' relatives');
     collapse.hidden=!bands.length;
     treeButton.textContent='Living Oak';

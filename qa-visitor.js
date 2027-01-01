@@ -548,9 +548,15 @@
 
         // A family link describes two relatives. It never supplies another person's
         // name, portrait or relationship to the subject of this page.
-        const byId=new Map();
+        const byId=new Map(),keys=new Map();
         for(const person of family){
-          if(typeof person.id==='string'&&uuid.test(person.id))byId.set(person.id,byId.has(person.id)?null:person);
+          if(typeof person.id!=='string'||!uuid.test(person.id))continue;
+          const key=person.id.toLowerCase();
+          if(keys.has(key)){
+            byId.delete(keys.get(key));
+            continue;
+          }
+          keys.set(key,person.id);byId.set(person.id,person);
         }
         function personCard(parent,person,compact=false){
           const card=make(compact?'div':'article',null,parent);card.className='btd-family-person';

@@ -142,3 +142,5 @@
 .btd-oak .oak-hint{font:italic 15px/1.35 Georgia,serif;color:#f4d39b;margin:8px auto 0;text-shadow:0 1px 4px #000}
 .oak-browse-list .btd-oak .oak-hint,.btd-oak .tight .oak-daughters .oak-daughter .oak-kind,.btd-oak .oak-body.tight .oak-grid .oak-twigs .oak-slot .oak-member .oak-kind{display:none}
 .btd-oak .tight .oak-side .oak-member .oak-tag{padding:4px 2px}
+
+.btd-oak .oak-body.tight .oak-slot .oak-visit{padding-inline:1px;padding-left:1px;padding-right:1px}
