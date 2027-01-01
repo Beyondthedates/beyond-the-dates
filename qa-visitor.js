@@ -75,6 +75,10 @@
   style.textContent+=`
     .btd-family-subject{border:1px solid #c5a66c;border-radius:8px;text-align:center;font:bold 1.35rem Georgia,serif;color:#f1ce86;padding:16px;overflow-wrap:anywhere}
     .btd-family-person p{white-space:pre-line}
+    .btd-family-person .btd-family-visit{display:flex;align-items:center;justify-content:center;gap:6px;width:fit-content;max-width:100%;min-height:46px;margin:12px auto 0;padding:10px 12px;border:1px solid #d1ac67;border-radius:8px;background:linear-gradient(#f2d595,#c69e59);color:#271b0c;font:700 15px/1.35 Arial,sans-serif;text-decoration:none}
+    .btd-family-visit::after{content:"›";font:600 20px/1 Georgia,serif}
+    .btd-family-visit:focus-visible{outline:3px solid #fff2d4;outline-offset:3px}
+    .btd-linked-memorials .btd-family-grid{grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr))}
     .btd-family-portrait[hidden]{display:none}
     .btd-public-connections{display:grid;gap:20px;text-align:center}
     .btd-public-connections h3{margin:12px 0 0;color:#f1ce86}
@@ -275,12 +279,18 @@
         }
       }
       async function visitorFamily(){
+        // A slow or unavailable connections service must not delay existing family cards.
+        const connections=tributeRpc('visitor_connections',{p_device:device}).catch(()=>[]);
         const shared=await tributeRpc('visitor_family',{p_device:device});
         if(!Array.isArray(shared))return;
         const family=shared.filter(person=>typeof person?.name==='string'&&person.name.trim());
-        if(!family.length)return;
-        const panel=block('Family tree','btd-family-tree','Family Tree');
-        make('p',d.name,panel).className='btd-family-subject';
+        function openTree(){
+          const tree=block('Family tree','btd-family-tree','Family Tree');
+          make('p',d.name,tree).className='btd-family-subject';
+          return tree;
+        }
+        let panel=family.length?openTree():null;
+        const cards=new Map();
 
         // A family link describes two relatives. It never supplies another person's
         // name, portrait or relationship to the subject of this page.
@@ -303,6 +313,7 @@
           }
           make('strong',person.name,card);
           if(compact)return;
+          if(byId.get(person.id)===person)cards.set(person.id,card);
           if(person.relationship)make('p',person.relationship,card);
           const dates=[formatDate(person.birth_date),formatDate(person.death_date)].filter(Boolean).join(' – ');
           if(dates)make('p',dates,card);
@@ -351,6 +362,49 @@
           make('span',relation,item).className='btd-family-relation';
           personCard(item,to,true);
           if(typeof link.note==='string'&&link.note.trim())make('small',link.note,item);
+        }
+
+        // Only the public response can authorize a link. Never infer from a name or
+        // turn an absent family entry into a standalone link.
+        const published=await connections;
+        if(!Array.isArray(published))return;
+        const destinations=new Map(),boundCards=new Map();
+        for(const item of published){
+          if(!item||typeof item.device!=='string'||!uuid.test(item.device)||
+             typeof item.name!=='string'||!item.name.trim()||!['living','remembrance'].includes(item.kind))continue;
+          const key=item.device.toLowerCase(),entry=item.entry_id;
+          if(key===device.toLowerCase()||key==='00000000-0000-0000-0000-000000000000')continue;
+          if(entry!==null){
+            if(typeof entry!=='string'||!uuid.test(entry)||!cards.has(entry))continue;
+            if(boundCards.has(entry)&&boundCards.get(entry)!==key)boundCards.set(entry,null);
+            else boundCards.set(entry,key);
+          }
+          const previous=destinations.get(key);
+          if(!destinations.has(key))destinations.set(key,item);
+          else if(previous&&(previous.entry_id!==entry||previous.name!==item.name||previous.kind!==item.kind))destinations.set(key,null);
+        }
+        let linkedGrid;
+        for(const [key,item] of destinations){
+          if(!item)continue;
+          let card;
+          if(item.entry_id===null){
+            if(!linkedGrid){
+              if(!panel)panel=openTree();
+              const group=make('section',null,panel);group.className='btd-family-group btd-linked-memorials';
+              make('h3','Linked Family Memorials',group);
+              linkedGrid=make('div',null,group);linkedGrid.className='btd-family-grid';
+            }
+            card=make('article',null,linkedGrid);card.className='btd-family-person';
+            make('strong',item.name.trim(),card);
+          }else{
+            if(boundCards.get(item.entry_id)!==key)continue;
+            card=cards.get(item.entry_id);
+          }
+          const label=item.kind==='living'?'View Living Legacy':'View Memorial';
+          const visit=make('a',label,card);visit.className='btd-family-visit';
+          visit.href='./qa-visit.html?device='+encodeURIComponent(key);
+          visit.setAttribute('aria-label',label+' for '+item.name.trim());
+          visit.referrerPolicy='no-referrer';
         }
       }
       const extraEndpoint='https://cdsheejmzxkegauaolib.supabase.co/functions/v1/pilot-memorial-extras?device='+encodeURIComponent(device);
