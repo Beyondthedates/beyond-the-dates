@@ -72,6 +72,7 @@
   style.textContent += '\n.btd-memory-nav{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:22px 0}.btd-memory-nav a{display:flex;flex-direction:row;align-items:center;justify-content:center;gap:10px;min-height:78px;padding:12px 9px;color:#f2d69e;font-weight:700;font-size:clamp(13px,2.9vw,19px);line-height:1.25;background:linear-gradient(#242019,#0b0a09);border:1px solid #c5a66c;border-radius:10px}.btd-memory-nav .btd-tab-icon{display:flex;color:#f2d69e;flex-shrink:0;line-height:1}.btd-memory-nav .btd-tab-icon svg{width:28px;height:28px}.btd-cover .btd-hero-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));width:min(100%,440px);gap:10px}.btd-cover .btd-hero-actions .btd-action{display:flex;align-items:center;justify-content:center;min-height:54px;font-weight:700;font-size:clamp(13px,3vw,17px)}.btd-media-entry{margin:14px 0}.btd-media-entry video,.btd-media-entry audio{width:100%;max-width:100%;border-radius:8px}.btd-media-entry video{max-height:420px;background:#000}.btd-memorial-panel{scroll-margin-top:18px}@media(max-width:360px){.btd-memory-nav a{gap:6px;padding:8px 5px}.btd-memory-nav .btd-tab-icon svg{width:23px;height:23px}}';
   style.textContent+='\n.btd-gallery-view img{touch-action:pan-y pinch-zoom;max-height:55dvh;min-height:100px;user-select:none;-webkit-user-drag:none}.btd-gallery-view .btd-gallery-controls{position:sticky;bottom:0;background:#11100e;padding:9px 0;z-index:1}.btd-gallery-view .btd-gallery-controls button{flex:1 1 85px;min-height:48px}.btd-gallery-state,.btd-gallery-hint{font-size:.9rem;color:#f0d7a1;margin:6px 0}.btd-gallery-state:empty,.btd-gallery-hint:empty,.btd-gallery-view [hidden]{display:none!important}';
   style.textContent+='\n.btd-personal-tribute{white-space:pre-wrap;font-style:italic}.btd-timeline-photo{display:block;width:100%;max-height:330px;object-fit:contain;border:1px solid #9b8050;border-radius:8px;margin-top:12px}.btd-gallery-caption{display:block;padding:6px;color:#f0d7a1;font-size:.9rem}.btd-family-portrait{display:block;width:68px;height:68px;object-fit:cover;border-radius:50%;border:2px solid #bf9f62;margin:0 auto 8px}.btd-public-connections{display:grid;gap:8px}.btd-public-connection{display:grid;grid-template-columns:1fr minmax(55px,.65fr) 1fr;align-items:center;text-align:center;gap:8px;border:1px solid #9b8050;padding:12px;border-radius:8px}.btd-public-connection span{color:#cfad70;font-size:.85rem;border-block:1px solid #9b8050;padding:5px}.btd-public-connection small{grid-column:1/-1;color:#e3d5bc}'; 
+  style.textContent+='.btd-memorial-panel[hidden]{display:none!important}.btd-shortcut-notice{scroll-margin-block:16px;color:#f2d69e;line-height:1.5}.btd-shortcut-notice a{color:inherit;text-decoration:underline}.btd-shortcut-notice:empty{margin:0;padding:0}.btd-shortcut-notice:not(:empty){border:1px solid #a78b56;border-radius:9px;padding:12px;background:#19150f}';
   document.head.append(style);
   let started = false;
   const observer = new MutationObserver(check);
@@ -91,7 +92,7 @@
       // A failed type lookup must not imply that a living person has died.
       const living=visitorKind==='living',remembrance=visitorKind==='remembrance'||visitorKind===null;
       const design=advanced.design||{}, metadata=new Map((advanced.media||[]).map(x=>[x.id,x]));
-      const validPhoto=id=>uuid.test(id||'')&&d.photos.some(p=>p.id===id);
+      const validPhoto=id=>uuid.test(id||'')&&d.photos.some(p=>p&&p.id===id);
       document.title = d.name + ' | Beyond the Dates';
       section.replaceChildren();
       section.style.cssText='padding:clamp(20px,4vw,48px) 18px;text-align:center;max-width:1050px;margin:auto;';
@@ -104,6 +105,8 @@
       make('p',living?'Living Legacy':remembrance?'In loving memory':'Beyond the Dates',copy).className='btd-kicker';
       make('h1',d.name,copy);
       const dates=[formatDate(d.birth_date),formatDate(d.death_date)].filter(Boolean).join(' – ');if(dates)make('p',dates,copy);if(typeof design.tribute==='string'&&design.tribute.trim())make('p',design.tribute,copy).className='btd-personal-tribute';
+      const notice=make('p',null,section);notice.className='btd-shortcut-notice';
+      notice.setAttribute('role','status');notice.setAttribute('aria-live','polite');notice.setAttribute('aria-atomic','true');
       const memoryNav=make('nav',null,section);memoryNav.className='btd-memory-nav';memoryNav.setAttribute('aria-label','Memorial sections');
       const content=make('div',null,section);content.className='btd-memorial-content';
       const icons={"Life Story":"<svg viewBox=\"0 0 24 24\" width=\"28\" height=\"28\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M12 7v14M3 4h5q4 0 4 3 0-3 4-3h5v15h-5q-4 0-4 2-1-2-4-2H3z\"/></svg>","Life Timeline":"<svg viewBox=\"0 0 24 24\" width=\"28\" height=\"28\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><rect x=\"3\" y=\"5\" width=\"18\" height=\"16\" rx=\"2\"/><path d=\"M7 3v4m10-4v4M3 10h18m-13 4h3m3 0h3m-9 3h3\"/></svg>","Photographs":"<svg viewBox=\"0 0 24 24\" width=\"28\" height=\"28\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><rect x=\"3\" y=\"3\" width=\"18\" height=\"18\" rx=\"2\"/><circle cx=\"8\" cy=\"8\" r=\"2\"/><path d=\"m3 17 5-5 4 4 4-6 5 7\"/></svg>","Videos":"<svg viewBox=\"0 0 24 24\" width=\"28\" height=\"28\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><rect x=\"3\" y=\"5\" width=\"13\" height=\"14\" rx=\"2\"/><path d=\"m16 10 5-4v12l-5-4\"/></svg>","Voice Recordings":"<svg viewBox=\"0 0 24 24\" width=\"28\" height=\"28\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><rect x=\"9\" y=\"2\" width=\"6\" height=\"13\" rx=\"3\"/><path d=\"M5 10v2a7 7 0 0 0 14 0v-2M12 19v3m-4 0h8\"/></svg>","Family Tree":"<svg viewBox=\"0 0 24 24\" width=\"28\" height=\"28\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><rect x=\"9\" y=\"2\" width=\"6\" height=\"5\" rx=\"1\"/><rect x=\"2\" y=\"17\" width=\"6\" height=\"5\" rx=\"1\"/><rect x=\"16\" y=\"17\" width=\"6\" height=\"5\" rx=\"1\"/><path d=\"M12 7v5H5v5m7-5h7v5\"/></svg>","Final Resting Place":"<svg viewBox=\"0 0 24 24\" width=\"28\" height=\"28\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 1 1 16 0Z\"/><circle cx=\"12\" cy=\"10\" r=\"2.5\"/></svg>","Light a Candle":"<svg viewBox=\"0 0 24 24\" width=\"28\" height=\"28\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M12 2c0 3-4 5-3 8 1 3 6 3 6-1 0-3-2-4-3-7ZM12 12v2m-4 0h8v8H8zM5 22h14\"/></svg>","Leave a Memory":"<svg viewBox=\"0 0 24 24\" width=\"28\" height=\"28\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M12 20 4 12C-1 6 7 1 12 7c5-6 13-1 8 5Z\"/></svg>","Share":"<svg viewBox=\"0 0 24 24\" width=\"28\" height=\"28\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><circle cx=\"18\" cy=\"5\" r=\"3\"/><circle cx=\"6\" cy=\"12\" r=\"3\"/><circle cx=\"18\" cy=\"19\" r=\"3\"/><path d=\"m9 11 6-4m-6 7 6 4\"/></svg>"};
@@ -119,11 +122,45 @@
         ['Leave a Memory','btd-share-memory','Visitor memories are currently unavailable.'],
         ['Share','btd-share','']
       ];
-      const panels=new Map();
-      for(const [label,id,empty] of sections){const a=make('a',null,memoryNav);a.href='#'+id;const icon=make('span',null,a);icon.innerHTML=icons[label];icon.className='btd-tab-icon';icon.setAttribute('aria-hidden','true');make('span',label,a);const panel=make('section',null,content);panel.className='btd-memorial-panel';panel.id=id;make('h2',label,panel);if(empty)make('p',empty,panel);panels.set(id,panel);}
-      const block=(title,id)=>{const panel=panels.get(id);panel.replaceChildren();make('h2',sections.find(x=>x[1]===id)[0],panel);return panel;};
+      const panels=new Map(),pending=new Set(),failed=new Set();
+      let activeNotice=null;
+      function showNotice(id){
+        const [label,,empty]=sections.find(x=>x[1]===id);
+        if(!panels.get(id).hidden){
+          notice.textContent='Ready to open. ';
+          const link=make('a',label,notice);link.href='#'+id;
+        }else if(pending.has(id))notice.textContent='Loading '+label+'…';
+        else if(failed.has(id))notice.textContent='Unable to load '+label+'. Refresh the page to try again.';
+        else notice.textContent=empty;
+      }
+      function shortcut(link,id){
+        link.href='#'+id;
+        link.addEventListener('click',event=>{
+          if(!panels.get(id).hidden){activeNotice=null;notice.textContent='';return;}
+          event.preventDefault();activeNotice=id;showNotice(id);
+          notice.scrollIntoView?.({block:'nearest'});
+        });
+      }
+      // Only update the most recently requested shortcut. Late replies must not move the visitor.
+      function track(request,...ids){
+        ids.forEach(id=>pending.add(id));
+        function settle(error){
+          for(const id of ids){
+            pending.delete(id);
+            if(error)failed.add(id);
+            if(activeNotice===id)showNotice(id);
+          }
+        }
+        request.then(()=>settle(false),()=>settle(true));
+      }
+      for(const [label,id] of sections){
+        const a=make('a',null,memoryNav);shortcut(a,id);
+        const icon=make('span',null,a);icon.innerHTML=icons[label];icon.className='btd-tab-icon';icon.setAttribute('aria-hidden','true');make('span',label,a);
+        const panel=make('section',null,content);panel.className='btd-memorial-panel';panel.id=id;panel.hidden=true;panels.set(id,panel);
+      }
+      const block=(title,id)=>{const panel=panels.get(id);panel.replaceChildren();make('h2',sections.find(x=>x[1]===id)[0],panel);panel.hidden=false;return panel;};
       const actions=make('div',null,cover);actions.className='btd-hero-actions';
-      for(const [label,target] of [['Light a Candle','btd-light-candle'],['Share a Memory','btd-share-memory']]){const link=make('a',label,actions);link.href='#'+target;link.className='btd-action';}
+      for(const [label,target] of [['Light a Candle','btd-light-candle'],['Share a Memory','btd-share-memory']]){const link=make('a',label,actions);shortcut(link,target);link.className='btd-action';}
       const sharePanel=block('Share','btd-share');const share=make('button',living?'Share Living Legacy':'Share Memorial',sharePanel);share.type='button';share.className='btd-action';
       const shareStatus=make('p','',sharePanel);shareStatus.setAttribute('role','status');
       const exactLink=location.origin+'/qa-visit.html?device='+encodeURIComponent(device);
@@ -137,9 +174,10 @@
         else paragraphs.forEach(p=>appendParagraph(p,bio));
       }
       if(d.timeline.length){const timeline=block('A life remembered','btd-life-timeline','Timeline');for(const t of d.timeline){const item=make('article',null,timeline);item.style.cssText='padding:16px 0 16px 18px;border-left:2px solid #a78b56;'; if(t.date_precision==='year'&&t.event_year)make('small',String(t.event_year),item);else if(t.event_date)make('small',formatDate(t.event_date),item); make('h3',t.title,item);if(t.details)make('p',t.details,item);if(validPhoto(t.photo_id)){const img=make('img',null,item);img.src=endpoint+'&photo='+encodeURIComponent(t.photo_id);img.alt='Selected milestone photograph';img.loading='lazy';img.className='btd-timeline-photo';}}}
-      if(d.photos.length&&design.show_gallery!==false){
+      const photos=d.photos.filter(p=>p&&uuid.test(p.id));
+      if(photos.length&&design.show_gallery!==false){
         const gallery=block('Photographs & memories','btd-photographs','Photographs');const grid=make('div',null,gallery);grid.className='btd-gallery';
-        const photos=d.photos.filter(p=>p&&uuid.test(p.id));const dlg=make('dialog',null,gallery);dlg.className='btd-gallery-view';dlg.setAttribute('aria-label','Memorial photo viewer');
+        const dlg=make('dialog',null,gallery);dlg.className='btd-gallery-view';dlg.setAttribute('aria-label','Memorial photo viewer');
         const counter=make('p','',dlg), full=make('img',null,dlg);full.referrerPolicy='no-referrer';counter.setAttribute('aria-live','polite');full.draggable=false;
         const photoState=make('p','',dlg);photoState.className='btd-gallery-state';photoState.setAttribute('role','status');const retry=make('button','Retry photograph',dlg);retry.type='button';retry.className='btd-action';retry.hidden=true;
         const controls=make('div',null,dlg);controls.className='btd-gallery-controls';
@@ -231,17 +269,17 @@
         const byId=new Map(family.filter(x=>uuid.test(x.id||'')).map(x=>[x.id,x.name]));const links=(advanced.family_links||[]).filter(l=>byId.has(l.member_id)&&byId.has(l.related_id));if(links.length){make('h3','Family connections',panel);const graph=make('div',null,panel);graph.className='btd-public-connections';for(const l of links){const item=make('div',null,graph);item.className='btd-public-connection';make('strong',byId.get(l.member_id),item);make('span',l.relationship+' of',item);make('strong',byId.get(l.related_id),item);if(l.note)make('small',l.note,item);}}
       }
       const extraEndpoint='https://cdsheejmzxkegauaolib.supabase.co/functions/v1/pilot-memorial-extras?device='+encodeURIComponent(device);
-      fetch(extraEndpoint,{cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer'}).then(r=>{if(!r.ok)throw Error('Unavailable');return r.json();}).then(extra=>{
+      track(fetch(extraEndpoint,{cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer'}).then(r=>{if(!r.ok)throw Error('Unavailable');return r.json();}).then(extra=>{
         for(const [kind,id,tag] of [['video','btd-videos','video'],['audio','btd-voice','audio']]){
-          const items=(Array.isArray(extra.media)?extra.media:[]).filter(m=>m.kind===kind&&uuid.test(m.id));
+          const items=(Array.isArray(extra.media)?extra.media:[]).filter(m=>m&&m.kind===kind&&uuid.test(m.id));
           if(!items.length)continue;
           const section=block('',id);
           items.forEach((m,i)=>{const row=make('article',null,section);row.className='btd-media-entry';const info=metadata.get(m.id);make('h3',info?.title||(kind==='video'?'Video ':'Voice recording ')+(i+1),row);if(info?.memory_date)make('small',formatDate(info.memory_date),row);if(info?.caption)make('p',info.caption,row);const player=make(tag,null,row);player.controls=true;player.preload='none';player.setAttribute('playsinline','');player.setAttribute('aria-label',(kind==='video'?'Video ':'Voice recording ')+(i+1));player.src=extraEndpoint+'&media='+encodeURIComponent(m.id);player.addEventListener('error',()=>{if(!row.querySelector('.btd-play-error'))make('p','This recording could not play in your browser. Please try another browser.',row).className='btd-play-error';});});
         }
         if(remembrance&&extra.resting&&typeof extra.resting.cemetery==='string'&&extra.resting.cemetery.trim()){const panel=block('Final Resting Place','btd-resting');make('h3',extra.resting.cemetery,panel);if(typeof extra.resting.details==='string'&&extra.resting.details)make('p',extra.resting.details,panel).style.whiteSpace='pre-line';const map=advanced.resting;if(map){if(map.address)make('p',map.address,panel);if(map.plot)make('p','Plot: '+map.plot,panel);const query=map.latitude!==null&&map.longitude!==null?map.latitude+','+map.longitude:map.address;if(query){const a=make('a','Open cemetery in maps',panel);a.href='https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(query);a.target='_blank';a.rel='noopener noreferrer';a.className='btd-action';}}}
-      }).catch(()=>{});
-      visitorFamily().catch(()=>{});
-      visitorTributes().catch(()=>{});
+      }),'btd-videos','btd-voice','btd-resting');
+      track(visitorFamily(),'btd-family-tree');
+      track(visitorTributes(),'btd-light-candle','btd-share-memory');
 
       const owner=make('a',living?'Living Legacy Owner Sign In':'Memorial Owner Sign In / Manage Memorial',section);owner.href='./qa-activate.html';owner.className='btd-owner-link';
       
