@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#161510">
+<meta name="referrer" content="no-referrer">
+<meta name="robots" content="noindex,noarchive">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; connect-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; media-src blob:; object-src 'none'; frame-src 'none'; worker-src 'none'">
+<title>Try a free memorial preview · Beyond the Dates</title>
+<meta name="description" content="Create a free, temporary memorial or living legacy with your own photos, stories, videos and voice. Try the optional Legacy Interview. No account needed.">
+<link rel="canonical" href="https://beyondthedates.life/try/">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="Beyond the Dates">
+<meta property="og:title" content="Every life is more than the dates.">
+<meta property="og:description" content="Try a free memorial or living legacy with your own photos, stories and voice. No sign-up. Nothing is published.">
+<meta property="og:url" content="https://beyondthedates.life/try/">
+<meta property="og:image" content="https://beyondthedates.life/memorial-landscape.jpg">
+<meta property="og:image:width" content="1400">
+<meta property="og:image:height" content="788">
+<meta property="og:image:alt" content="A spreading oak tree overlooking sunlit hills at sunset">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="../family-mark.webp">
+<link rel="preload" as="image" href="./lakeside.jpg">
+<link rel="stylesheet" href="./preview.css?v=1">
+<link rel="stylesheet" href="./interview.css?v=1">
+<link rel="stylesheet" href="./media.css?v=1">
+<script src="./interview.js?v=1" defer></script>
+<script src="./media.js?v=1" defer></script>
+<script src="./preview.js?v=1" defer></script>
+</head>
+<body>
+<header class="top">
+ <div class="identity"><span class="emblem" aria-hidden="true"></span><span>Beyond the Dates</span></div>
+ <button class="ghost" id="share-link" type="button" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V2m-5 5 5-5 5 5M6 10H4a1 1 0 0 0-1 1v9a1 1 0 0 0 1 1h16a1 1 0 0 0 1-1v-9a1 1 0 0 0-1-1h-2"/></svg>Share<span> link</span></button>
+ <button class="ghost" id="clear" type="button" hidden>Clear preview</button>
+</header>
+<main>
+ <section id="welcome" aria-labelledby="intro">
+  <div id="notice" class="notice" tabindex="-1" role="status" hidden></div>
+  <div class="invitation">
+   <div class="scene">
+    <div class="scene-copy">
+     <h1 id="intro" tabindex="-1">Every life is more<br><em>than the dates.</em></h1>
+     <p>One tap or scan of a Beyond the Dates keepsake opens a life story told through photographs, video and familiar voices.</p>
+    </div>
+   </div>
+   <div class="chooser">
+    <div class="kicker">Free Quick Start</div>
+    <h2>Whose story will you tell?</h2>
+    <p class="lead">Create a private preview with your own memories. No sign-up or payment needed.</p>
+    <button id="remembrance" class="choice" type="button" disabled><img src="./remember.jpg" alt=""><span><b>In Memory</b><small>Remember a loved one</small></span><i aria-hidden="true">›</i></button>
+    <button id="living" class="choice" type="button" disabled><img src="./living.jpg" alt=""><span><b>Living Legacy</b><small>Tell your story or someone else’s</small></span><i aria-hidden="true">›</i></button>
+    <p class="with-help">Write on your own or try the optional <strong>Legacy Interview</strong> with ChatGPT.</p>
+    <div class="privacy"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="9" width="16" height="12" rx="2"/><path d="M7 9V6a5 5 0 0 1 10 0v3M12 14v3"/></svg><p><strong>Just for this tab.</strong> Nothing is uploaded to Beyond the Dates. You can switch apps briefly. Refreshing, leaving this page or 30 minutes of inactivity clears your preview. Keep your originals.</p></div>
+    <noscript>Turn on JavaScript in your browser to start a preview.</noscript>
+   </div>
+  </div>
+  <div class="send">
+   <div><strong>Invite someone to try it</strong><p>The link always opens a blank preview.</p></div>
+   <button class="ghost" id="copy-link" type="button" disabled><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M15 5V4a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h1"/></svg>Copy link</button>
+  </div>
+  <div class="send-result"><p id="shared" role="status"></p><input id="blank-url" aria-label="Blank preview link" readonly hidden value="https://beyondthedates.life/try/"></div>
+  <p class="learn"><a href="../">Explore Beyond the Dates <span aria-hidden="true">→</span></a></p>
+ </section>
+ <section id="work" hidden></section>
+</main>
+<dialog id="confirm" aria-labelledby="dialog-title" aria-describedby="dialog-text">
+ <div class="kicker">Temporary preview</div>
+ <h2 id="dialog-title">Clear this preview?</h2>
+ <p id="dialog-text"></p>
+ <div class="dialog-actions">
+  <button type="button" id="stay" class="secondary">Keep editing</button>
+  <button type="button" id="confirm-clear" class="gold">Clear now</button>
+ </div>
+</dialog>
+</body>
+</html>
