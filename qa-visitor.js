@@ -71,7 +71,27 @@
   style.textContent += '.btd-memory-nav{display:grid;grid-template-columns:repeat(auto-fit,minmax(140px,1fr));gap:9px}\n.btd-memory-nav a{flex-direction:column;gap:7px;min-height:72px;text-align:center;border:1px solid #c5a66c;background:linear-gradient(#242017,#100e0c);padding:10px 7px}\n.btd-memory-nav .btd-tab-icon{font-size:24px;line-height:1;color:#e5c585}\n.btd-memorial-content .btd-memorial-panel{box-shadow:inset 0 0 0 2px #100e0a,inset 0 0 0 3px #70552e;background:linear-gradient(135deg,#1c1913,#0e0d0b)}\n.btd-cover .btd-cover-copy h1{font-family:Georgia,serif}\n.btd-hero-actions{display:flex;justify-content:center;gap:9px;flex-wrap:wrap;margin:17px 0 0}\n.btd-hero-actions .btd-action{background:linear-gradient(#88652d,#3e290c 55%,#79501c);color:#fff0cc;border:1px solid #edc77c;text-shadow:0 1px 2px #000;text-decoration:none;font-size:14px;min-height:44px}\n.btd-gallery-view{background:#11100e;color:#f8f2e7;border:1px solid #d7b77b;border-radius:12px;width:min(93vw,760px);max-height:90dvh;overflow:auto;padding:15px;text-align:center}\n.btd-gallery-view::backdrop{background:#000d}\n.btd-gallery-view img{max-width:100%;max-height:65dvh;object-fit:contain;margin:10px auto;display:block}\n.btd-gallery-controls{display:flex;justify-content:center;gap:8px;flex-wrap:wrap}\n.btd-gallery-controls button{min-height:44px}\n.btd-real-candle{position:relative;height:158px;width:100px;margin:12px auto}\n.btd-real-candle .wax{position:absolute;bottom:0;left:24px;width:52px;height:100px;border-radius:9px;background:linear-gradient(90deg,#9b8053,#f7e4b7,#c5a66b);box-shadow:0 8px 16px #0007}\n.btd-real-candle .flame{position:absolute;bottom:100px;left:48px;width:4px;height:13px;background:#413322}\n.btd-real-candle.lit .flame{width:25px;height:43px;left:38px;border-radius:65% 35% 60% 40%;background:radial-gradient(ellipse at bottom,#fff9c7,#ffc04a 55%,#e77c24);box-shadow:0 0 35px 14px #ffb74477;animation:btd-flicker 1.5s infinite alternate}\n@keyframes btd-flicker{to{transform:scale(.9,1.08) rotate(4deg)}}@media(prefers-reduced-motion:reduce){.btd-real-candle.lit .flame{animation:none}}\n.btd-family-group{margin:18px 0;text-align:center}\n.btd-family-group h3{color:#f1ce86;font-size:17px}\n.btd-family-group .btd-family-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:8px}\n.btd-family-person{border:1px solid #9b8050;border-radius:8px;padding:14px 8px;background:linear-gradient(#292219,#1b1813);overflow-wrap:anywhere;text-align:center}\n.btd-family-person p{font-size:14px;margin:5px 0 0;color:#e3d5bc}\n.btd-family-person strong{color:#f1ce86}\n@media(max-width:520px){.btd-memory-nav{grid-template-columns:repeat(2,minmax(0,1fr))}.btd-memory-nav a{min-height:64px;flex-direction:row;font-size:13px;gap:7px;padding:8px 5px}.btd-memory-nav .btd-tab-icon{font-size:21px}.btd-memorial-content .btd-gallery{gap:8px}.btd-hero-actions .btd-action{flex:1 1 128px;font-size:13px}}\n';
   style.textContent += '\n.btd-memory-nav{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:22px 0}.btd-memory-nav a{display:flex;flex-direction:row;align-items:center;justify-content:center;gap:10px;min-height:78px;padding:12px 9px;color:#f2d69e;font-weight:700;font-size:clamp(13px,2.9vw,19px);line-height:1.25;background:linear-gradient(#242019,#0b0a09);border:1px solid #c5a66c;border-radius:10px}.btd-memory-nav .btd-tab-icon{display:flex;color:#f2d69e;flex-shrink:0;line-height:1}.btd-memory-nav .btd-tab-icon svg{width:28px;height:28px}.btd-cover .btd-hero-actions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));width:min(100%,440px);gap:10px}.btd-cover .btd-hero-actions .btd-action{display:flex;align-items:center;justify-content:center;min-height:54px;font-weight:700;font-size:clamp(13px,3vw,17px)}.btd-media-entry{margin:14px 0}.btd-media-entry video,.btd-media-entry audio{width:100%;max-width:100%;border-radius:8px}.btd-media-entry video{max-height:420px;background:#000}.btd-memorial-panel{scroll-margin-top:18px}@media(max-width:360px){.btd-memory-nav a{gap:6px;padding:8px 5px}.btd-memory-nav .btd-tab-icon svg{width:23px;height:23px}}';
   style.textContent+='\n.btd-gallery-view img{touch-action:pan-y pinch-zoom;max-height:55dvh;min-height:100px;user-select:none;-webkit-user-drag:none}.btd-gallery-view .btd-gallery-controls{position:sticky;bottom:0;background:#11100e;padding:9px 0;z-index:1}.btd-gallery-view .btd-gallery-controls button{flex:1 1 85px;min-height:48px}.btd-gallery-state,.btd-gallery-hint{font-size:.9rem;color:#f0d7a1;margin:6px 0}.btd-gallery-state:empty,.btd-gallery-hint:empty,.btd-gallery-view [hidden]{display:none!important}';
-  style.textContent+='\n.btd-personal-tribute{white-space:pre-wrap;font-style:italic}.btd-timeline-photo{display:block;width:100%;max-height:330px;object-fit:contain;border:1px solid #9b8050;border-radius:8px;margin-top:12px}.btd-gallery-caption{display:block;padding:6px;color:#f0d7a1;font-size:.9rem}.btd-family-portrait{display:block;width:68px;height:68px;object-fit:cover;border-radius:50%;border:2px solid #bf9f62;margin:0 auto 8px}.btd-public-connections{display:grid;gap:8px}.btd-public-connection{display:grid;grid-template-columns:1fr minmax(55px,.65fr) 1fr;align-items:center;text-align:center;gap:8px;border:1px solid #9b8050;padding:12px;border-radius:8px}.btd-public-connection span{color:#cfad70;font-size:.85rem;border-block:1px solid #9b8050;padding:5px}.btd-public-connection small{grid-column:1/-1;color:#e3d5bc}'; 
+  style.textContent+='\n.btd-personal-tribute{white-space:pre-wrap;font-style:italic}.btd-timeline-photo{display:block;width:100%;max-height:330px;object-fit:contain;border:1px solid #9b8050;border-radius:8px;margin-top:12px}.btd-gallery-caption{display:block;padding:6px;color:#f0d7a1;font-size:.9rem}.btd-family-portrait{display:block;width:68px;height:68px;object-fit:cover;border-radius:50%;border:2px solid #bf9f62;margin:0 auto 8px}';
+  style.textContent+=`
+    .btd-family-subject{border:1px solid #c5a66c;border-radius:8px;text-align:center;font:bold 1.35rem Georgia,serif;color:#f1ce86;padding:16px;overflow-wrap:anywhere}
+    .btd-family-person p{white-space:pre-line}
+    .btd-family-portrait[hidden]{display:none}
+    .btd-public-connections{display:grid;gap:20px;text-align:center}
+    .btd-public-connections h3{margin:12px 0 0;color:#f1ce86}
+    .btd-public-connection{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.15fr) minmax(0,1fr);align-items:center;overflow-wrap:anywhere}
+    .btd-public-connection .btd-family-person{padding:12px 8px}
+    .btd-public-connection .btd-family-portrait{width:50px;height:50px}
+    .btd-family-relation{display:grid;grid-template-columns:minmax(12px,1fr) minmax(0,auto) minmax(12px,1fr);align-items:center;gap:6px;color:#efce8d;font:1rem/1.3 Georgia,serif}
+    .btd-family-relation::before,.btd-family-relation::after{content:"";height:1px;background:#c5a66c}
+    .btd-public-connection small{grid-column:1/-1;margin-top:8px;color:#e3d5bc;white-space:pre-line;font-size:.95rem}
+    @media(max-width:560px){
+      .btd-public-connection{grid-template-columns:minmax(0,1fr)}
+      .btd-public-connection .btd-family-person{display:flex;align-items:center;justify-content:center;gap:10px}
+      .btd-public-connection .btd-family-portrait{margin:0;flex:none}
+      .btd-family-relation{grid-template-columns:minmax(0,1fr);justify-items:center;gap:3px}
+      .btd-family-relation::before,.btd-family-relation::after{width:1px;height:12px}
+    }
+  `;
   style.textContent+='.btd-memorial-panel[hidden]{display:none!important}.btd-shortcut-notice{scroll-margin-block:16px;color:#f2d69e;line-height:1.5}.btd-shortcut-notice a{color:inherit;text-decoration:underline}.btd-shortcut-notice:empty{margin:0;padding:0}.btd-shortcut-notice:not(:empty){border:1px solid #a78b56;border-radius:9px;padding:12px;background:#19150f}';
   document.head.append(style);
   let started = false;
@@ -255,18 +275,79 @@
         }
       }
       async function visitorFamily(){
-        const family=await tributeRpc('visitor_family',{p_device:device});
-        if(!Array.isArray(family)||!family.length)return;
+        const shared=await tributeRpc('visitor_family',{p_device:device});
+        if(!Array.isArray(shared))return;
+        const family=shared.filter(person=>typeof person?.name==='string'&&person.name.trim());
+        if(!family.length)return;
         const panel=block('Family tree','btd-family-tree','Family Tree');
-        const center=make('p',d.name,panel);center.style.cssText='border:1px solid #c5a66c;border-radius:8px;text-align:center;font-size:1.2rem;font-weight:bold;color:#f1ce86;padding:16px;';
-        const groups=new Map([['Parents',[]],['Siblings',[]],['Spouse / partner',[]],['Children',[]],['Grandchildren',[]],['Great-grandchildren',[]],['Other family',[]]]);
+        make('p',d.name,panel).className='btd-family-subject';
+
+        // A family link describes two relatives. It never supplies another person's
+        // name, portrait or relationship to the subject of this page.
+        const byId=new Map();
         for(const person of family){
-          const rel=(person.relationship||'').trim().toLowerCase();
-          const group=/^(great[ -]?grand(child|son|daughter|children))$/.test(rel)?'Great-grandchildren':/^(grand(child|son|daughter|children))$/.test(rel)?'Grandchildren':/^(mother|father|parent|mom|dad)$/.test(rel)?'Parents':/^(brother|sister|sibling)$/.test(rel)?'Siblings':/^(wife|husband|spouse|partner)$/.test(rel)?'Spouse / partner':/^(son|daughter|child)$/.test(rel)?'Children':'Other family';
-          groups.get(group).push(person);
+          if(uuid.test(person.id||''))byId.set(person.id,byId.has(person.id)?null:person);
         }
-        for(const [label,people] of groups){if(!people.length)continue;const group=make('section',null,panel);group.className='btd-family-group';make('h3',label,group);const grid=make('div',null,group);grid.className='btd-family-grid';for(const person of people){const card=make('article',null,grid);card.className='btd-family-person';if(validPhoto(person.photo_id)){const img=make('img',null,card);img.src=endpoint+'&photo='+encodeURIComponent(person.photo_id);img.alt='Family member portrait';img.loading='lazy';img.className='btd-family-portrait';}make('strong',person.name,card);if(person.relationship)make('p',person.relationship,card);const dates=[formatDate(person.birth_date),formatDate(person.death_date)].filter(Boolean).join(' – ');if(dates)make('p',dates,card);if(person.life_status&&person.life_status!=='unknown')make('p',person.life_status==='living'?'Living':'Deceased',card);if(person.biography)make('p',person.biography,card);}}
-        const byId=new Map(family.filter(x=>uuid.test(x.id||'')).map(x=>[x.id,x.name]));const links=(advanced.family_links||[]).filter(l=>byId.has(l.member_id)&&byId.has(l.related_id));if(links.length){make('h3','Family connections',panel);const graph=make('div',null,panel);graph.className='btd-public-connections';for(const l of links){const item=make('div',null,graph);item.className='btd-public-connection';make('strong',byId.get(l.member_id),item);make('span',l.relationship+' of',item);make('strong',byId.get(l.related_id),item);if(l.note)make('small',l.note,item);}}
+        function personCard(parent,person,compact=false){
+          const card=make(compact?'div':'article',null,parent);card.className='btd-family-person';
+          if(byId.get(person.id)===person&&validPhoto(person.photo_id)){
+            const img=make('img',null,card);
+            img.alt='Portrait of '+person.name;img.className='btd-family-portrait';
+            img.loading='lazy';img.referrerPolicy='no-referrer';
+            img.addEventListener('error',()=>{img.hidden=true;});
+            img.src=endpoint+'&photo='+encodeURIComponent(person.photo_id);
+          }
+          make('strong',person.name,card);
+          if(compact)return;
+          if(person.relationship)make('p',person.relationship,card);
+          const dates=[formatDate(person.birth_date),formatDate(person.death_date)].filter(Boolean).join(' – ');
+          if(dates)make('p',dates,card);
+          if(person.life_status==='living'||person.life_status==='deceased')make('p',person.life_status==='living'?'Living':'Deceased',card);
+          if(person.biography)make('p',person.biography,card);
+        }
+        const ancestors=['Parents','Grandparents','Great-grandparents','Great-great-grandparents'];
+        const descendants=['Children','Grandchildren','Great-grandchildren','Great-great-grandchildren'];
+        function groupFor(value){
+          const rel=String(value||'').toLowerCase().trim().replace(/[\s\u2010-\u2015-]+/g,'');
+          if(/^(brother|sister|sibling)s?$/.test(rel))return 'Siblings';
+          if(/^(wife|husband|spouse|partner)$/.test(rel))return 'Spouse / partner';
+          const match=rel.match(/^((?:great){0,2}grand)?(mothers?|fathers?|parents?|mom|dad|child|children|sons?|daughters?)$/);
+          if(!match)return 'Other family';
+          const level=['','grand','greatgrand','greatgreatgrand'].indexOf(match[1]||'');
+          return /^(child|son|daughter)/.test(match[2])?descendants[level]:ancestors[level];
+        }
+        const labels=[...ancestors,'Siblings','Spouse / partner',...descendants,'Other family'];
+        const groups=new Map(labels.map(label=>[label,[]]));
+        for(const person of family)groups.get(groupFor(person.relationship)).push(person);
+        for(const [label,people] of groups){
+          if(!people.length)continue;
+          const group=make('section',null,panel);group.className='btd-family-group';make('h3',label,group);
+          const grid=make('div',null,group);grid.className='btd-family-grid';
+          for(const person of people)personCard(grid,person);
+        }
+
+        const relations=new Map([
+          ['parent','Parent of'],['child','Child of'],['spouse','Spouse of'],['partner','Partner of'],
+          ['sibling','Sibling of'],['grandparent','Grandparent of'],['grandchild','Grandchild of'],
+          ['great-grandparent','Great-grandparent of'],['great-grandchild','Great-grandchild of'],
+          ['great-great-grandparent','Great-great-grandparent of'],['great-great-grandchild','Great-great-grandchild of'],
+          ['other','Related to']
+        ]);
+        let graph;
+        for(const link of Array.isArray(advanced.family_links)?advanced.family_links:[]){
+          if(!link||link.share_link===false)continue;
+          const from=byId.get(link.member_id),to=byId.get(link.related_id),relation=relations.get(link.relationship);
+          if(!from||!to||from===to||!relation)continue;
+          if(!graph){
+            graph=make('section',null,panel);graph.className='btd-public-connections';
+            make('h3','Family connections',graph);
+          }
+          const item=make('article',null,graph);item.className='btd-public-connection';
+          personCard(item,from,true);
+          make('span',relation,item).className='btd-family-relation';
+          personCard(item,to,true);
+          if(typeof link.note==='string'&&link.note.trim())make('small',link.note,item);
+        }
       }
       const extraEndpoint='https://cdsheejmzxkegauaolib.supabase.co/functions/v1/pilot-memorial-extras?device='+encodeURIComponent(device);
       track(fetch(extraEndpoint,{cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer'}).then(r=>{if(!r.ok)throw Error('Unavailable');return r.json();}).then(extra=>{
