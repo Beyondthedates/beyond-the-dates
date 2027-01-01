@@ -271,7 +271,21 @@ async function boot(){
  alertGifts=null;const mark=++epoch;clear();say('Checking gift availability…');
  try{if(!client)throw Error('Unavailable');const gate=await rpc('gift_status');if(!valid(mark))return;if(!gate?.enabled){unavailable();say('');return;}policy=await rpc('policy_bundle');if(!valid(mark))return;if(!['terms','privacy','preservation','liability'].every(k=>typeof policy?.[k]?.body==='string'&&policy[k].body.length>=50&&typeof policy[k].version==='string'))throw Error('Policies unavailable');
  if(recovery){renderRecovery();say('');return;}const {data,error}=await client.auth.getUser();if(!valid(mark))return;if(error||!data?.user){renderAuth();say('');return;}if(!data.user.email_confirmed_at||data.user.is_anonymous){renderAuth();say('Verify your email before continuing.');return;}
- const gifts=await rpc('my_gifts');if(!valid(mark))return;if(!Array.isArray(gifts))throw Error('Account status unavailable');const sharesResult=await client.rpc('btd_collab_my_access');if(!valid(mark))return;const shares=Array.isArray(sharesResult.data)?sharesResult.data:[];alertGifts=gifts;if(gifts.length||shares.length)renderChoices(gifts,shares);else renderClaim();say('');routeNotification();
+ const gifts=await rpc('my_gifts');if(!valid(mark))return;if(!Array.isArray(gifts))throw Error('Account status unavailable'); let shares=null;
+ try{
+  const {data:rows,error:shareError}=await client.rpc('btd_collab_my_access');
+  if(!shareError&&Array.isArray(rows))shares=rows;
+ }catch{/* Keep owned memorials available while shared access is unavailable. */}
+ if(!valid(mark))return;
+ alertGifts=gifts;
+ if(gifts.length||shares===null||shares.length)renderChoices(gifts,shares||[]);
+ else renderClaim();
+ if(shares===null){
+  const warning=panel('Shared memorials & invitations','We couldn’t load your invitations and shared memorials. Check your connection and try again.');
+  warning.setAttribute('role','alert');
+  warning.append(button('Retry invitations',()=>run(boot),'secondary'));
+ }
+ say('');routeNotification();
  }catch{if(valid(mark)){unavailable();say('');}}
 }
 client?.auth.onAuthStateChange((event)=>{if(event==='PASSWORD_RECOVERY'){recovery=true;setTimeout(boot,0);}else if(event==='SIGNED_OUT'){notificationPending=false;alertGifts=null;setTimeout(boot,0);}});
@@ -856,6 +870,18 @@ async function loadFamilyAccess(id,p,current){
   renderCollabSubmissions(p,d.submissions||[],id,d.editable,()=>showMemorial(id),current);
  }catch{if(valid(current)&&p.isConnected)p.append(el('p','Family access settings could not be loaded. Existing memorial content is unchanged. Please refresh.'));}
 }
+// The write already succeeded. A failed follow-up read must never invite a second submission.
+async function refreshAfterContribution(mark,refresh,notice){
+ if(!valid(mark))return;
+ try{await refresh();}
+ catch{
+  if(!valid(mark))return;
+  clear();addAccount();
+  const card=panel('Saved','The list could not be updated. Refresh to see your changes.');
+  card.append(button('Refresh list',()=>run(refresh)),button('Your memorials',()=>run(boot),'secondary'));
+ }
+ if(valid(mark))say(notice);
+}
 function renderCollabSubmissions(p,items,id,reviewer,refresh,current){
  const pending=items.filter(x=>x.state==='pending');const older=items.filter(x=>x.state!=='pending');
  if(!pending.length)p.append(el('p','No family submissions awaiting review.',{class:'muted'}));
@@ -867,7 +893,7 @@ function renderCollabSubmissions(p,items,id,reviewer,refresh,current){
    const decide=approve=>run(async mark=>{
     if(!confirm(approve?'Approve this contribution into private saved content? The owner must still publish selected changes.':'Decline this contribution? The file or text is retained privately in review history.'))return;
     await collabCall('review',{p_mid:id,p_id:item.id,p_approve:approve});
-    if(valid(mark)){await refresh();say(approve?'Contribution approved into private saved content.':'Contribution declined.');}
+    await refreshAfterContribution(mark,refresh,approve?'Contribution approved into private saved content.':'Contribution declined.');
    });
    row.append(button('Approve into saved content',()=>decide(true)),button('Decline',()=>decide(false),'secondary'));
   }return row;
@@ -892,19 +918,21 @@ async function showCollaborator(id){
  const header=panel(d.name,roleTitle(d.role));header.append(el('p',roleDescription(d.role)),button('Your memorials',()=>run(boot),'secondary'));
  const manager=d.role==='co_manager';
  const add=panel('Submit a contribution','New content remains private until approved and published by the owner.');
- const sf=formFor(add,'Submit for approval',async m=>{await collabCall('submit',{p_mid:id,p_kind:kind.value,p_title:title.value,p_details:details.value,p_date:kind.value==='timeline'?(date.value||null):null});if(valid(m)){await showCollaborator(id);say('Contribution submitted for review.');}});
+ const sf=formFor(add,'Submit for approval',async m=>{await collabCall('submit',{p_mid:id,p_kind:kind.value,p_title:title.value,p_details:details.value,p_date:kind.value==='timeline'?(date.value||null):null});await refreshAfterContribution(m,()=>showCollaborator(id),'Contribution submitted for review.');});
  const kindLabel=el('label','Contribution type');const kind=el('select');for(const [v,t] of [['memory','Written memory'],['timeline','Timeline milestone'],['family','Family tree information']])kind.append(el('option',t,{value:v}));kindLabel.append(kind);sf.form.append(kindLabel);
  const title=field(sf.form,'Title or name','text',{required:true,maxlength:200});
- const date=field(sf.form,'Milestone date (optional)','date');date.parentElement.hidden=true;kind.addEventListener('change',()=>date.parentElement.hidden=kind.value!=='timeline');
+ const date=field(sf.form,'Milestone date (optional)','date');const showDate=()=>{date.disabled=date.parentElement.hidden=kind.value!=='timeline';};kind.addEventListener('change',showDate);showDate();
  const details=field(sf.form,'Details','textarea',{maxlength:10000,rows:4});sf.submit();
- const mf=formFor(add,'Submit photo, video or recording',async m=>{await uploadFamilyFile(id,file.files?.[0]);if(valid(m)){await showCollaborator(id);say('File submitted for private review.');}});
- const file=field(mf.form,'Choose file (up to 50 MB)','file',{required:true,accept:'image/*,video/*,audio/*,.m4a,.heic,.heif,.mov'});mf.submit();
+ const mf=formFor(add,'Submit photo, video or recording',async m=>{await uploadFamilyFile(id,file.files?.[0]);await refreshAfterContribution(m,()=>showCollaborator(id),'File submitted for private review.');});
+ const file=field(mf.form,'Choose file (up to 50 MB)','file',{required:true,accept:'image/*,video/*,audio/*,.m4a,.heic,.heif,.mov'});
+ mf.form.append(el('small','Choose a JPG or JPEG if you want the owner to be able to publish a photo. Other supported photo formats remain private.',{class:'muted'}));
+ mf.submit();
  const review=panel(manager?'Family submissions':'Your submissions');renderCollabSubmissions(review,d.submissions||[],id,manager,()=>showCollaborator(id),mark);
  if(manager&&d.story){
   const story=panel('Edit saved life story','Changes are private until the owner publishes them.');
-  const f=formFor(story,'Save life story',async m=>{await collabCall('save_story',{p_mid:id,p_name:n.value.trim(),p_birth:b.value||null,p_death:death.value||null,p_bio:bio.value});if(valid(m)){await showCollaborator(id);say('Private life story saved.');}});
+  const f=formFor(story,'Save life story',async m=>{await collabCall('save_story',{p_mid:id,p_name:n.value.trim(),p_birth:b.value||null,p_death:death?.value||null,p_bio:bio.value});if(valid(m)){await showCollaborator(id);say('Private life story saved.');}});
   const n=field(f.form,'Full name','text',{required:true,maxlength:200});n.value=d.story.name;
-  const b=field(f.form,'Birth date','date');b.value=d.story.birth||'';const death=field(f.form,'Date of passing','date');death.value=d.story.death||'';const bio=field(f.form,'Biography','textarea',{rows:7,maxlength:50000});bio.value=d.story.bio||'';f.submit();
+  const b=field(f.form,'Birth date','date');b.value=d.story.birth||'';const death=d.kind==='living'?null:field(f.form,'Date of passing','date');if(death)death.value=d.story.death||'';const bio=field(f.form,'Biography','textarea',{rows:7,maxlength:50000});bio.value=d.story.bio||'';f.submit();
   for(const [k,heading] of [['timeline','Life timeline'],['family','Family tree'],['memory','Written memories']]){
    const section=panel(heading,'Add or edit private saved entries. Only the owner can remove entries and publish changes.');
    let selected=null;
