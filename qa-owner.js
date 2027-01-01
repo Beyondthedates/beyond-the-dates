@@ -868,15 +868,40 @@ function savedEntryDetails(p,d,id,kind,publication){
   if(!valid(mark)||!valid(stamp)||!p.isConnected)return;
   if(missing)throw Error('Choose a replacement or remove the unavailable portrait before saving.');
   const args={p_mid:id,p_entry:select.value,p_birth:birth?.value||null,p_death:death?.value||null,p_status:life?.value||'',p_bio:bio?.value||'',p_year:year?.value?Number(year.value):null,p_precision:precision?.value||'unknown',p_photo:photo.value||null,p_include:include.checked};
-  if(family)args.p_include_portrait=!!photo.value&&portraitConsent.checked;
-  const result=await parityCall(family?'save_family_details':'save_entry_details',args);
-  if(!valid(stamp)||!p.isConnected)return;
-  if(family&&result!==true)throw Error('Could not confirm this save. Check your family member details before trying again.');
+  const choice=pending;
+  const current=()=>valid(mark)&&valid(stamp)&&p.isConnected&&select.value===args.p_entry&&choice===pending;
+  if(family)args.p_include_portrait=!!(choice||photo.value)&&portraitConsent.checked;
+  // Save only after the owner has reviewed the portrait. Keep the exact upload ID
+  // for a retry if the second, family-specific save has a connection problem.
+  if(choice&&(!choice.file||choice.person!==args.p_entry))throw Error('Wait for the portrait preview or choose a different photo.');
+  const fields=choice?[select,...form.querySelectorAll('input,select,textarea')].map(n=>[n,n.disabled]):[];
+  for(const [n] of fields)n.disabled=true;
+  try{
+   if(choice){
+    if(!choice.uploaded){
+     const upload=await ownerUploadFile(id,choice.file,'photo',message=>{if(current())portraitNote.textContent=message;});
+     if(!current())return;
+     if(upload?.saved!==true||typeof upload.id!=='string'||!upload.id.trim())throw Error('Upload could not be confirmed. Check Photos & Media before trying again.');
+     choice.uploaded=upload.id;
+    }
+    args.p_photo=choice.uploaded;
+    portraitNote.textContent='Photo saved privately. Attaching portrait…';
+   }
+   const result=await parityCall(family?'save_family_details':'save_entry_details',args);
+   if(!current())return;
+   if(family&&result!==true)throw Error('Could not confirm this save. Check your family member details before trying again.');
+  }catch(err){
+   if(!current())return;
+   if(choice)portraitNote.textContent=choice.uploaded?'The photo is in Photos & Media. Tap Save family details again to attach it.':err.message;
+   throw err;
+  }finally{
+   for(const [n,disabled] of fields)n.disabled=disabled;
+  }
   await showMemorial(id);
   if(valid(stamp))say(family?'Family details saved privately. Review and publish the family tree when you’re ready.':'Advanced details saved privately. Republish selected content when ready.');
  });
  let birth,death,life,bio,year,precision,photo,portraitConsent,loadPortrait;
- let missing=false,portraitGallery;
+ let missing=false,portraitGallery,pending=null,portraitNote;
  const saved=()=>(d.entry_details||[]).find(x=>x.entry_id===select.value)||{};
  if(family){
   const choices=mediaChoice(d);
@@ -886,13 +911,20 @@ function savedEntryDetails(p,d,id,kind,publication){
   portraitGallery=gallery;
   const editor=el('div',null,{class:'btd-family-portrait-editor'});
   form.append(editor);
-  editor.append(el('p','Add a JPEG in Photos & Media, then choose it here. A portrait is optional.',{class:'muted'}));
-  photo=paritySelect(editor,'Family member portrait',choices);
-  photo.disabled=!files.length;
+  const pick=el('input',null,{type:'file',accept:'image/jpeg,image/png,image/webp,image/heic,image/heif,.jpg,.jpeg,.png,.webp,.heic,.heif',hidden:true,'aria-label':'New portrait photo'});
+  let pickerFor=null;
+  const choose=button('Choose photo from phone',()=>{
+   if(!valid(mark)||!editor.isConnected||busy)return;
+   pickerFor=select.value;pick.value='';pick.click();
+  },'btd-pick-portrait');
+  editor.append(el('h3','Family member portrait'),choose,pick,
+   el('p','Preview a photo before you save. Up to 50 MB. Your original stays on your phone.',{class:'muted'}));
+  photo=paritySelect(editor,'Or use a saved JPEG ('+files.length+')',choices);
+  photo.disabled=!files.length;photo.parentElement.hidden=!files.length;
   const frame=el('div',null,{class:'btd-family-portrait-preview'});
   const note=el('p','',{role:'status',class:'btd-family-portrait-note'});
   const actions=el('div',null,{class:'btd-family-portrait-actions'});
-  editor.append(frame,note,actions);
+  editor.append(frame,note,actions);portraitNote=note;
   portraitConsent=parityCheck(editor,'Include this portrait when I next publish this family member.');
   const steps=el('details',null,{class:'btd-family-photo-steps'});
   const list=el('ol');
@@ -911,9 +943,80 @@ function savedEntryDetails(p,d,id,kind,publication){
   const approved=e=>!!e.photo_id&&!!(e.include_portrait??e.include_details);
   function resetState(){
    const e=saved();
-   reset.hidden=missing||((e.photo_id||'')===photo.value&&approved(e)===portraitConsent.checked);
+   reset.hidden=!pending&&(missing||((e.photo_id||'')===photo.value&&approved(e)===portraitConsent.checked));
   }
   let generation=0;
+  const saveControl=()=>[...form.querySelectorAll('button')].find(b=>b.type==='submit');
+  function discard(){
+   generation++;
+   if(pending)URL.revokeObjectURL(pending.url);
+   pending=null;pick.value='';
+   photo.options[0].textContent='No photo';
+   const save=saveControl();if(save)save.disabled=false;
+  }
+  function dispose(){discard();privateViews.delete(dispose);}
+  privateViews.add(dispose);
+  // The public gallery accepts JPEG portraits. Convert supported phone images
+  // locally before sending a copy, without changing the source on the device.
+  async function asJPEG(image,file,mime){
+   if(mime==='image/jpeg')return file;
+   const w=image.naturalWidth,h=image.naturalHeight;
+   if(!(w>0&&h>0))throw Error();
+   const ratio=Math.min(1,2048/Math.max(w,h));
+   const canvas=el('canvas');
+   canvas.width=Math.max(1,Math.round(w*ratio));canvas.height=Math.max(1,Math.round(h*ratio));
+   try{
+    const ctx=canvas.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);
+    ctx.drawImage(image,0,0,canvas.width,canvas.height);
+    const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',0.92));
+    if(!blob?.size||blob.type!=='image/jpeg')throw Error();
+    return new File([blob],'Family portrait.jpg',{type:'image/jpeg'});
+   }finally{canvas.width=canvas.height=0;}
+  }
+  pick.addEventListener('change',()=>{
+   const file=pick.files?.[0],person=select.value;
+   const wrongPerson=pickerFor!==null&&pickerFor!==person;
+   pick.value='';pickerFor=null;
+   if(!file||wrongPerson||busy||!valid(mark)||!editor.isConnected)return;
+   const mime=(file.type||'').toLowerCase().split(';')[0];
+   const jpeg=mime==='image/jpeg'||((!mime||mime==='application/octet-stream')&&/\.jpe?g$/i.test(file.name));
+   if(!jpeg&&!['image/png','image/webp','image/heic','image/heif'].includes(mime)){
+    note.textContent='Choose a JPG, PNG, WebP or HEIC photo. Your current choice stays the same.';return;
+   }
+   if(!(file.size>0&&file.size<=50*1048576)){
+    note.textContent='Choose a photo up to 50 MB. Your current choice stays the same.';return;
+   }
+   let url;
+   try{url=URL.createObjectURL(file);}catch{note.textContent='Could not open that photo. Try another JPG.';return;}
+   discard();
+   const choice=pending={url,person,file:null,uploaded:null};
+   const active=()=>valid(mark)&&editor.isConnected&&choice===pending&&person===select.value;
+   const name=entries.find(e=>e.id===person)?.title||'this family member';
+   photo.value='';photo.options[0].textContent='New photo from phone';
+   missing=false;portraitConsent.checked=false;portraitConsent.disabled=true;portraitConsent.parentElement.hidden=true;
+   resetState();remove.hidden=false;retry.hidden=true;visibility.hidden=true;frame.hidden=true;
+   const save=saveControl();if(save)save.disabled=true;
+   note.textContent='Preparing a private preview for '+name+'…';
+   const image=el('img',null,{alt:'New portrait preview for '+name});
+   function failed(){
+    if(!active())return;
+    frame.replaceChildren();frame.hidden=true;choice.file=null;
+    note.textContent='Could not open this photo. Choose a JPG or tap Undo photo changes.';
+   }
+   image.onerror=failed;
+   image.onload=async()=>{
+    if(!active())return;
+    try{
+     const ready=await asJPEG(image,file,jpeg?'image/jpeg':mime);
+     if(!active())return;
+     choice.file=ready;frame.hidden=false;if(save)save.disabled=false;
+     portraitConsent.disabled=false;portraitConsent.parentElement.hidden=false;
+     note.textContent='Preview for '+name+'. Tap Save family details below to save this '+(jpeg?'photo':'JPEG copy')+' privately.';
+     visibility.hidden=false;visibility.textContent='A new portrait also goes into Photos & Media. If you publish it in the gallery, visitors can see it there even if this person is private.';
+    }catch{failed();}
+   };
+   frame.replaceChildren(image);image.src=url;
+  });
   async function preview(){
    const token=++generation;
    const item=files.find(f=>f.id===photo.value);
@@ -944,9 +1047,10 @@ function savedEntryDetails(p,d,id,kind,publication){
    frame.append(image);image.src=url;
   }
   function changePhoto(){
-   missing=false;portraitConsent.checked=false;preview();
+   discard();missing=false;portraitConsent.checked=false;preview();
   }
   loadPortrait=e=>{
+   discard();
    missing=!!e.photo_id&&!files.some(f=>f.id===e.photo_id);
    photo.value=missing?'':e.photo_id||'';
    portraitConsent.checked=!missing&&approved(e);
