@@ -164,6 +164,7 @@
           const form=make('form',null,panel);form.className='btd-tribute-form';
           make('p',description,form);
           const name=inputField(form,hasMemory?'Your name (optional; public if approved)':'Your name (optional; shared only with the owner)','input',80);
+          const relationship=hasMemory?inputField(form,'Relationship to your loved one (optional; public if approved)','input',100):null;
           const body=hasMemory?inputField(form,'Your memory','textarea',1200,true):null;
           if(hasMemory)make('p','Please share only memories and information you are comfortable making public. The owner will review your submission before it appears.',form);
           const btn=make('button',title,form);btn.type='submit';btn.className='btd-action';
@@ -173,7 +174,7 @@
             e.preventDefault();if(saving)return;if(body&&!body.value.trim()){message.textContent='Please write a memory first.';return;}
             saving=true;btn.disabled=true;message.textContent='Saving…';
             try{
-              const saved=await tributeRpc('submit_tribute',{p_device:device,p_kind:kind,p_name:name.value.trim(),p_body:body?body.value.trim():'',p_request_id:request});
+              const saved=await tributeRpc(hasMemory?'submit_tribute_v2':'submit_tribute',{p_device:device,p_kind:kind,p_name:name.value.trim(),p_body:body?body.value.trim():'',p_request_id:request,...(hasMemory?{p_relationship:relationship.value.trim()}:{})});
               if(saved!==true)throw Error('Could not confirm the tribute.');
               message.textContent=hasMemory?'Thank you. Your memory has been sent to the memorial owner for approval.':'Your candle has been lit in remembrance.';if(!hasMemory)document.getElementById('btd-candle-art')?.classList.add('lit');
               form.reset();request=crypto.randomUUID();
@@ -193,7 +194,7 @@
           const memories=block('Share a memory','btd-share-memory','Share a Memory');
           for(const memory of data.memories||[]){
             const article=make('article',null,memories);article.className='btd-tribute-entry';
-            make('strong',memory.name||'Anonymous',article);const p=make('p',memory.body,article);p.style.whiteSpace='pre-wrap';
+            make('strong',memory.name||'Anonymous',article);if(memory.relationship)make('p',memory.relationship,article);const p=make('p',memory.body,article);p.style.whiteSpace='pre-wrap';
           }
           submitForm(memories,'memory','Send Memory for Approval','A favorite story, a kind word, or a moment you will always remember.',true);
         }
