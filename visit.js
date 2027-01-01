@@ -1,5 +1,11 @@
 (() => {
   'use strict';
+  // Install before the navigation and Help guards. The keepsake page has neither.
+  document.addEventListener('play',e=>{
+    const current=e.target;
+    if(current.paused||!['AUDIO','VIDEO'].includes(current.tagName))return;
+    document.querySelectorAll('audio,video').forEach(media=>{if(media!==current&&!media.paused)media.pause()});
+  },true);
   const menu=document.querySelector('.nav-toggle');
   if(!menu) return;
   const nav=document.getElementById('site-nav');
@@ -45,10 +51,6 @@
   search.addEventListener('input',()=>{group='All';apply()});
   document.getElementById('help-tools').hidden=false;
   apply();
-  // Play only one story at a time, including the sample voice and film.
-  document.addEventListener('play',e=>{
-    document.querySelectorAll('audio,video').forEach(media=>{if(media!==e.target)media.pause()});
-  },true);
 })();
 
 /* Opt-in pilot memorial visitor: only an approved snapshot is returned. */
@@ -271,6 +273,11 @@
         retry.addEventListener('click',()=>showPhoto(active));
         let gesture=null;
         full.addEventListener('pointerdown',e=>{if(!e.isPrimary||e.pointerType==='mouse')return;gesture={id:e.pointerId,x:e.clientX,y:e.clientY};});
+        full.addEventListener('touchmove',e=>{
+          if(!gesture||e.touches.length!==1||!e.cancelable)return;
+          const dx=e.touches[0].clientX-gesture.x,dy=e.touches[0].clientY-gesture.y;
+          if(Math.abs(dx)>12&&Math.abs(dx)>Math.abs(dy)*1.35)e.preventDefault();
+        },{passive:false});
         full.addEventListener('pointercancel',()=>{gesture=null;});
         full.addEventListener('pointerup',e=>{if(!gesture||gesture.id!==e.pointerId)return;const dx=e.clientX-gesture.x,dy=e.clientY-gesture.y;gesture=null;if(photos.length>1&&Math.abs(dx)>45&&Math.abs(dx)>Math.abs(dy)*1.35)showPhoto(active+(dx<0?1:-1));});
         dlg.addEventListener('close',()=>{gesture=null;});
@@ -701,7 +708,33 @@
           const items=(Array.isArray(extra.media)?extra.media:[]).filter(m=>m&&m.kind===kind&&uuid.test(m.id));
           if(!items.length)continue;
           const section=block('',id);
-          items.forEach((m,i)=>{const row=make('article',null,section);row.className='btd-media-entry';const info=metadata.get(m.id);make('h3',info?.title||(kind==='video'?'Video ':'Voice recording ')+(i+1),row);if(info?.memory_date)make('small',formatDate(info.memory_date),row);if(info?.caption)make('p',info.caption,row);const player=make(tag,null,row);player.controls=true;player.preload='none';player.setAttribute('playsinline','');player.setAttribute('aria-label',(kind==='video'?'Video ':'Voice recording ')+(i+1));player.src=extraEndpoint+'&media='+encodeURIComponent(m.id);player.addEventListener('error',()=>{if(!row.querySelector('.btd-play-error'))make('p','This recording could not play in your browser. Please try another browser.',row).className='btd-play-error';});});
+          items.forEach((m,i)=>{const row=make('article',null,section);row.className='btd-media-entry';const info=metadata.get(m.id);make('h3',info?.title||(kind==='video'?'Video ':'Voice recording ')+(i+1),row);if(info?.memory_date)make('small',formatDate(info.memory_date),row);if(info?.caption)make('p',info.caption,row);const player=make(tag,null,row);player.controls=true;player.preload='none';player.setAttribute('playsinline','');player.setAttribute('aria-label',(kind==='video'?'Video ':'Voice recording ')+(i+1));
+            const label=kind==='video'?'video':'voice recording';
+            let message,retry;
+            player.addEventListener('error',()=>{
+              row.querySelector('.btd-play-ready')?.remove();
+              if(!message){
+                message=make('p','',row);message.className='btd-play-error';message.setAttribute('role','status');
+                retry=make('button','Retry '+label,row);retry.type='button';retry.className='btd-action';
+                retry.addEventListener('click',()=>{
+                  if(retry.disabled)return;
+                  retry.disabled=true;message.textContent='Reloading '+label+'…';
+                  // Refresh the same approved source. Leave playback to the visitor.
+                  player.preload='metadata';player.load();
+                });
+              }
+              message.textContent='This '+label+' could not play. Check your connection and retry. If it still fails, try another browser.';
+              retry.disabled=false;
+            });
+            player.addEventListener('loadedmetadata',()=>{
+              if(!message||player.error)return;
+              message.className='btd-play-ready';
+              message.textContent='Ready. Tap Play to start the '+label+'.';
+              retry.remove();retry=null;message=null;
+            });
+            player.addEventListener('playing',()=>{row.querySelector('.btd-play-ready')?.remove();});
+            player.src=extraEndpoint+'&media='+encodeURIComponent(m.id);
+          });
         }
         if(remembrance&&extra.resting&&typeof extra.resting.cemetery==='string'&&extra.resting.cemetery.trim()){const panel=block('Final Resting Place','btd-resting');make('h3',extra.resting.cemetery,panel);if(typeof extra.resting.details==='string'&&extra.resting.details)make('p',extra.resting.details,panel).style.whiteSpace='pre-line';const map=advanced.resting;if(map){if(map.address)make('p',map.address,panel);if(map.plot)make('p','Plot: '+map.plot,panel);const query=[map.latitude,map.longitude].every(n=>n!=null&&String(n).trim()&&Number.isFinite(Number(n)))?map.latitude+','+map.longitude:map.address;if(query){const a=make('a','Open cemetery in maps',panel);a.href='https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(query);a.target='_blank';a.rel='noopener noreferrer';a.className='btd-action';}}}
       }),'btd-videos','btd-voice','btd-resting');

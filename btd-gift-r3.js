@@ -9,7 +9,7 @@ let epoch=0, busy=false, policy=null, recovery=location.hash.includes('type=reco
 function el(tag,text,attrs={}) {const e=document.createElement(tag);if(text!==null&&text!==undefined)e.textContent=text;for(const [k,v] of Object.entries(attrs)){if(k==='class')e.className=v;else if(k==='hidden')e.hidden=v;else e.setAttribute(k,String(v));}return e;}
 function button(title,click,cls=''){const b=el('button',title,{type:'button',class:cls});b.addEventListener('click',click);return b;}
 function say(message){status.textContent=message||'';}
-function clear(){for(const dispose of privateViews)dispose();for(const u of urls)URL.revokeObjectURL(u);urls=[];root.replaceChildren();account.replaceChildren();}
+function clear(){activityView=null;for(const dispose of privateViews)dispose();for(const u of urls)URL.revokeObjectURL(u);urls=[];root.replaceChildren();account.replaceChildren();}
 function panel(title,description){const s=el('section',null,{class:'panel'});s.append(el('h2',title));if(description)s.append(el('p',description,{class:'muted'}));root.append(s);return s;}
 // Direct date typing avoids month/year scrolling on phones; saved value stays ISO.
 function typedDateISO(raw){
@@ -62,7 +62,7 @@ function normalizeActivationCode(value){return value.normalize('NFKC').replace(/
 function check(form,name){const l=el('label',null,{class:'check'});const input=el('input',null,{type:'checkbox',required:'required'});l.append(input,el('span',name));form.append(l);return input;}
 function formFor(parent,title,fn){const form=el('form');const b=el('button',title,{type:'submit'});parent.append(form);form.addEventListener('submit',e=>{e.preventDefault();run(async mark=>{await fn(mark);});});return {form,submit:()=>form.append(b)};}
 function valid(mark){return mark===epoch;}
-async function run(fn){if(busy)return;busy=true;say('');const mark=epoch;const controls=[...root.querySelectorAll('button'),...account.querySelectorAll('button')];controls.forEach(b=>b.disabled=true);try{await fn(mark);}catch(e){if(valid(mark))say(e?.message||'Something went wrong. Please try again.');}finally{busy=false;controls.forEach(b=>b.disabled=false);}}
+async function run(fn){if(busy)return;busy=true;say('');const mark=epoch;const controls=[...root.querySelectorAll('button'),...account.querySelectorAll('button')];controls.forEach(b=>b.disabled=true);try{await fn(mark);}catch(e){if(valid(mark))say(e?.message||'Something went wrong. Please try again.');}finally{busy=false;controls.forEach(b=>b.disabled=false);run.whenIdle?.();}}
 async function rpc(name,params={}){const {data,error}=await client.rpc('btd_private_'+name,params);if(error)throw Error('Unable to complete this request. Please try again or contact support.');return data;}
 function policyList(parent,withChecks=false){
  const labels={terms:'Terms of service',privacy:'Privacy policy',preservation:'Preservation policy',liability:'Service limitations'};
@@ -82,7 +82,7 @@ function renderAuth(mode='signin',initialEmail=''){clear(); const signup=mode===
  submit();p.append(el('div',null,{class:'actions'}));const actions=p.lastChild;if(!signup)actions.append(button('Create an account',()=>renderAuth('signup',email.value),'secondary'));if(mode!=='signin')actions.append(button('Back to sign in',()=>renderAuth('signin',email.value),'secondary'));if(!reset)actions.append(button('Forgot password',()=>renderAuth('reset',email.value),'secondary'));
  if(!signup&&!reset){const btn=button('Resend verification email',()=>run(async mark=>{if(!email.reportValidity())return;const {error}=await client.auth.resend({type:'signup',email:email.value.trim(),options:{emailRedirectTo:RETURN}});if(valid(mark))say(error?'Verification email could not be sent. Please wait before trying again.':'If verification is needed, check your email.');}),'secondary');actions.append(btn);}
 }
-function signout(){epoch++;clear();say('Signing out…');client.auth.signOut({scope:'local'}).then(({error})=>{if(error){say('Sign out could not be confirmed; close this tab on a shared device.');return;}boot();});}
+function signout(){notificationPending=false;alertGifts=null;epoch++;clear();say('Signing out…');client.auth.signOut({scope:'local'}).then(({error})=>{if(error){say('Sign out could not be confirmed; close this tab on a shared device.');return;}boot();});}
 function addAccount(){account.append(button('Sign out',signout,'secondary'));}
 function renderRecovery(){clear();const p=panel('Choose a new password','Use a new, unique password.');const {form,submit}=formFor(p,'Update password',async mark=>{if(pw.value.length<12)throw Error('Password must be at least 12 characters.');const {error}=await client.auth.updateUser({password:pw.value});pw.value='';if(error)throw Error('Password update unsuccessful. Restart recovery.');if(!valid(mark))return;recovery=false;await client.auth.signOut({scope:'local'});await boot();say('Password updated. Sign in with your new password.');});const pw=field(form,'New password','password',{required:true,minlength:12,maxlength:128,autocomplete:'new-password'});passwordControl(pw,true);submit();}
 const DRAFT_NAME='Keepsake setup in progress';
@@ -149,7 +149,7 @@ async function reminderPreferences(giftsPanel,mark){try{const data=await rpc('de
  const j=sub.toJSON();try{await rpc('delivery_push_set',{p_endpoint:j.endpoint,p_p256dh:j.keys.p256dh,p_auth:j.keys.auth,p_enabled:true});}catch(e){await sub.unsubscribe().catch(()=>{});throw e;}if(valid(m)){say('Device reminders enabled.');await boot();}});},'secondary');p.append(push);
  p.append(button('Turn off reminders on this device',()=>run(async m=>{const registration=await navigator.serviceWorker.getRegistration('/activate-gift.html');const sub=await registration?.pushManager.getSubscription();if(!sub){say('No current subscription on this device.');return;}const j=sub.toJSON();await rpc('delivery_push_set',{p_endpoint:j.endpoint,p_p256dh:j.keys.p256dh,p_auth:j.keys.auth,p_enabled:false});await sub.unsubscribe();if(valid(m)){say('Device reminders disabled.');await boot();}}),'secondary'));
  }catch{/* optional provider configuration must not prevent memorial recovery */}}
-function renderChoices(gifts){clear();addAccount();const p=panel('Your memorials');for(const g of gifts){const row=el('div',null,{class:'row'});row.append(el('strong',g.name),el('p','Preservation through '+preservationDate(g.preservation_until),{class:'muted'}),button('Open memorial',()=>run(()=>showMemorial(g.memorial_id))));p.append(row);}p.append(button('Activate another gift',renderClaim,'secondary'));
+function renderChoices(gifts){clear();addAccount();const p=panel('Your memorials');p.setAttribute('data-owner-list','');for(const g of gifts){const row=el('div',null,{class:'row'});row.append(el('strong',g.name),el('p','Preservation through '+preservationDate(g.preservation_until),{class:'muted'}),button('Open memorial',()=>run(()=>showMemorial(g.memorial_id))));p.append(row);}p.append(button('Activate another gift',renderClaim,'secondary'));
  const mark=epoch;reminderPreferences(p,mark);client.rpc('btd_private_my_preservation_notices').then(({data,error})=>{if(!valid(mark)||!Array.isArray(data)||error||!data.length)return;const section=panel('Preservation reminders','Renewals are arranged in person; no automatic charges.');for(const n of data){const row=el('div',null,{class:'row'});const gift=gifts.find(g=>g.memorial_id===n.memorial_id);row.append(el('strong',gift?.name||'Your memorial'),el('p',noticeLabels[n.milestone_days]||'Preservation reminder'),el('p','Preservation through '+preservationDate(n.preservation_until)));if(!n.read_at)row.append(button('Mark as read',()=>run(async m=>{const result=await rpc('read_preservation_notice',{p_notice:n.id});if(result?.read&&valid(m)){await boot();say('Reminder marked as read.');}}),'secondary'));section.append(row);}}).catch(()=>{});
 }
 // Use the same order as the saved cards, even when only some files can be shared.
@@ -199,7 +199,13 @@ async function showMemorial(id){const mark=epoch;const life=await rpc('preservat
  }
  const media=panel('Photos, videos and voice recordings','Upload individual files up to 50 MB. Keep backup copies of your originals.');
  const mf=formFor(media,'Upload file',async mark=>{
-  await ownerUploadFile(id,file.files?.[0],null,say);if(valid(mark)){await showMemorial(id);say('File uploaded and saved.');}
+  const selected=file.files?.[0];file.disabled=true;
+  let result;
+  try{result=await ownerUploadFile(id,selected,null,say,file);}
+  finally{file.disabled=false;}
+  file.value='';
+  if(result.duplicate===true)return showExistingMedia(id,result.id,mark,file);
+  await refreshAfterContribution(mark,()=>showMemorial(id),result.anotherCopy?'Another copy was saved privately. Your earlier file is unchanged.':'File uploaded and saved privately.');
  });
  const file=field(mf.form,'Choose file','file',{required:true,accept:'image/jpeg,image/png,image/webp,image/heic,image/heif,image/gif,video/mp4,video/quicktime,video/webm,audio/mpeg,audio/mp4,audio/wav,audio/aac,audio/ogg,audio/webm,.heic,.heif,.mov,.m4a'});mf.submit();
  renderMediaFiles(media,d,mark);
@@ -207,14 +213,91 @@ async function showMemorial(id){const mark=epoch;const life=await rpc('preservat
   hasStory:!!d.biography?.trim(),milestones:entries.filter(e=>e.kind==='timeline').length});
  const privatePanel=panel('Privacy & backups','Your memorial content is private unless selected for publication. New uploads require a private recovery copy before being marked saved. Recovery copies are in the same service, not independent disaster backups. Keep original media independently. Choose what visitors can see in Publish & Design.');const a=el('a','Contact support',{href:'mailto:support@beyondthedates.life'});privatePanel.append(a);
 }
+// A push contains no customer or memorial identifier. Only use verified owner
+// choices, keep the request through sign-in, and never auto-open a shared gift.
+let notificationPending=false, alertGifts=null, activityView=null;
+function takeNotificationHash(){
+ if(location.hash!=='#notifications')return;
+ notificationPending=true;
+ try{history.replaceState(history.state,'',location.pathname+location.search);}catch{}
+}
+function focusActivity(el){
+ if(!el?.isConnected)return;
+ el.setAttribute('tabindex','-1');
+ el.focus({preventScroll:true});
+ el.scrollIntoView({block:'start',behavior:'instant'});
+}
+function routeNotification(){
+ if(!notificationPending||busy||recovery||!alertGifts||document.querySelector('dialog[open]'))return;
+ notificationPending=false;
+ const gifts=alertGifts;
+ if(!gifts.length){say('No owned memorials are available for notifications on this account.');return;}
+ const open=gift=>{
+  if(activityView?.id===gift.memorial_id&&activityView.live()){activityView.open();return;}
+  if(!root.querySelector('[data-owner-list]')&&!confirm('Opening notifications will close this screen and discard unsaved changes. Continue?'))return;
+  run(async mark=>{
+   await showMemorial(gift.memorial_id);
+   if(!valid(mark))return;
+   if(activityView?.id===gift.memorial_id&&activityView.live())activityView.open();
+   else say('Notifications are unavailable for this memorial.');
+  });
+ };
+ if(gifts.length===1){open(gifts[0]);return;}
+ // The phone may have alerts enabled for several memorials. Ask instead of guessing.
+ root.querySelector('[data-inbox-picker]')?.remove();
+ const picker=el('section',null,{class:'panel','data-inbox-picker':'true'});
+ const title=el('h2','Which memorial’s notifications would you like to see?');
+ picker.append(title);
+ for(const gift of gifts)picker.append(button('Open notifications for '+gift.name,()=>{picker.remove();open(gift);}));
+ picker.append(button('Cancel',()=>picker.remove(),'secondary'));
+ root.prepend(picker);focusActivity(title);
+}
+function resumeActivity(){
+ if(!busy&&document.visibilityState!=='hidden'&&activityView?.live())activityView.resume();
+}
+run.whenIdle=routeNotification;
+takeNotificationHash();
+window.addEventListener('hashchange',()=>{takeNotificationHash();routeNotification();});
+window.addEventListener('pageshow',resumeActivity);
+document.addEventListener('visibilitychange',resumeActivity);
+document.addEventListener('close',routeNotification,true);
+if('serviceWorker' in navigator){
+ const worker=new URL('/gift-preservation-sw.js',location.href);
+ navigator.serviceWorker.addEventListener('message',e=>{
+  if(e.source?.scriptURL!==worker.href||e.origin&&e.origin!==location.origin)return;
+  if(e.data?.type==='btd-open-notifications'){
+   e.ports?.[0]?.postMessage(true);
+   notificationPending=true;routeNotification();
+  }else if(e.data?.type==='btd-activity-changed')resumeActivity();
+ });
+ // Update only an existing customer worker, without prompting for permission.
+ navigator.serviceWorker.getRegistration('/activate-gift.html').then(reg=>{
+  if(reg?.active?.scriptURL===worker.href)return reg.update();
+ }).catch(()=>{});
+}
+
 async function boot(){
- const mark=++epoch;clear();say('Checking gift availability…');
+ alertGifts=null;const mark=++epoch;clear();say('Checking gift availability…');
  try{if(!client)throw Error('Unavailable');const gate=await rpc('gift_status');if(!valid(mark))return;if(!gate?.enabled){unavailable();say('');return;}policy=await rpc('policy_bundle');if(!valid(mark))return;if(!['terms','privacy','preservation','liability'].every(k=>typeof policy?.[k]?.body==='string'&&policy[k].body.length>=50&&typeof policy[k].version==='string'))throw Error('Policies unavailable');
  if(recovery){renderRecovery();say('');return;}const {data,error}=await client.auth.getUser();if(!valid(mark))return;if(error||!data?.user){renderAuth();say('');return;}if(!data.user.email_confirmed_at||data.user.is_anonymous){renderAuth();say('Verify your email before continuing.');return;}
- const gifts=await rpc('my_gifts');if(!valid(mark))return;if(!Array.isArray(gifts))throw Error('Account status unavailable');const sharesResult=await client.rpc('btd_collab_my_access');if(!valid(mark))return;const shares=Array.isArray(sharesResult.data)?sharesResult.data:[];if(gifts.length||shares.length)renderChoices(gifts,shares);else renderClaim();say('');
+ const gifts=await rpc('my_gifts');if(!valid(mark))return;if(!Array.isArray(gifts))throw Error('Account status unavailable'); let shares=null;
+ try{
+  const {data:rows,error:shareError}=await client.rpc('btd_collab_my_access');
+  if(!shareError&&Array.isArray(rows))shares=rows;
+ }catch{/* Keep owned memorials available while shared access is unavailable. */}
+ if(!valid(mark))return;
+ alertGifts=gifts;
+ if(gifts.length||shares===null||shares.length)renderChoices(gifts,shares||[]);
+ else renderClaim();
+ if(shares===null){
+  const warning=panel('Shared memorials & invitations','We couldn’t load your invitations and shared memorials. Check your connection and try again.');
+  warning.setAttribute('role','alert');
+  warning.append(button('Retry invitations',()=>run(boot),'secondary'));
+ }
+ say('');routeNotification();
  }catch{if(valid(mark)){unavailable();say('');}}
 }
-client?.auth.onAuthStateChange((event)=>{if(event==='PASSWORD_RECOVERY'){recovery=true;setTimeout(boot,0);}else if(event==='SIGNED_OUT'){setTimeout(boot,0);}});
+client?.auth.onAuthStateChange((event)=>{if(event==='PASSWORD_RECOVERY'){recovery=true;setTimeout(boot,0);}else if(event==='SIGNED_OUT'){notificationPending=false;alertGifts=null;setTimeout(boot,0);}});
 boot();
 
 /* Keep gift editing private while giving the verified owner control of an approved visitor snapshot. */
@@ -437,6 +520,21 @@ showMemorial=async function(id){
 
 
 /* Owner controls for new visitor-generated tributes, separate from private written memories. */
+function drawTributeRows(id,p,data){
+  if(data.candles?.length){const detail=el('details');detail.append(el('summary','Recent named candles (private to you)'));for(const c of data.candles)detail.append(el('p',c.display_name+' · '+new Date(c.created_at).toLocaleDateString()));p.append(detail);}
+  p.append(el('h3','Visitor memory review'));
+  if(!data.memories?.length)p.append(el('p','No visitor memories have been submitted yet.'));
+  for(const m of data.memories||[]){
+    const row=el('div',null,{class:'row'});row.append(el('strong',m.display_name||'Anonymous'),...(m.relationship?[el('p',m.relationship,{class:'muted'})]:[]),el('p',m.body),el('p',m.status==='pending'?'Awaiting review':'Published',{class:'muted'}));
+    function moderate(next){return run(async mark=>{
+      if(!confirm(next==='approved'?'Publish this memory, name and optional relationship on the public memorial?':'Hide this memory from the public memorial?'))return;
+      const {error}=await client.rpc('btd_pilot_moderate_tribute',{p_memorial_id:id,p_id:m.id,p_status:next});
+      if(error)throw Error('Unable to update this memory.');if(valid(mark)){await showMemorial(id);say(next==='approved'?'Memory approved and published.':'Memory hidden.');}
+    });}
+    if(data.editable){if(m.status==='pending')row.append(button('Approve and publish',()=>moderate('approved')));row.append(button(m.status==='approved'?'Hide memory':'Decline memory',()=>moderate('hidden'),'secondary'));}
+    p.append(row);
+  }
+}
 const ownerTributeActivity=new WeakMap();
 const priorTributeShow=showMemorial;
 showMemorial=async function(id){
@@ -455,19 +553,8 @@ showMemorial=async function(id){
     const {error}=await client.rpc('btd_pilot_tribute_settings_set',{p_memorial_id:id,p_candles:candles.checked,p_memories:memories.checked});
     if(error)throw Error('Unable to save visitor settings.');if(valid(mark)){await showMemorial(id);say('Visitor settings saved.');}
   })));
-  if(data.candles?.length){const detail=el('details');detail.append(el('summary','Recent named candles (private to you)'));for(const c of data.candles)detail.append(el('p',c.display_name+' · '+new Date(c.created_at).toLocaleDateString()));p.append(detail);}
-  p.append(el('h3','Visitor memory review'));
-  if(!data.memories?.length)p.append(el('p','No visitor memories have been submitted yet.'));
-  for(const m of data.memories||[]){
-    const row=el('div',null,{class:'row'});row.append(el('strong',m.display_name||'Anonymous'),...(m.relationship?[el('p',m.relationship,{class:'muted'})]:[]),el('p',m.body),el('p',m.status==='pending'?'Awaiting review':'Published',{class:'muted'}));
-    function moderate(next){return run(async mark=>{
-      if(!confirm(next==='approved'?'Publish this memory, name and optional relationship on the public memorial?':'Hide this memory from the public memorial?'))return;
-      const {error}=await client.rpc('btd_pilot_moderate_tribute',{p_memorial_id:id,p_id:m.id,p_status:next});
-      if(error)throw Error('Unable to update this memory.');if(valid(mark)){await showMemorial(id);say(next==='approved'?'Memory approved and published.':'Memory hidden.');}
-    });}
-    if(data.editable){if(m.status==='pending')row.append(button('Approve and publish',()=>moderate('approved')));row.append(button(m.status==='approved'?'Hide memory':'Decline memory',()=>moderate('hidden'),'secondary'));}
-    p.append(row);
-  }
+  const rows=el('div',null,{'data-review-rows':''});
+  p.append(rows);drawTributeRows(id,rows,data);
  }catch{/* Private editor must continue to work if tribute controls are unavailable. */}
 };
 
@@ -525,6 +612,7 @@ showMemorial=async function(id){
   if(h1)h1.textContent='Living Legacy dashboard';
   if(publication)publication.querySelector('h2').textContent='Public Living Legacy';
  }
+ if(alertGifts&&!alertGifts.some(g=>g.memorial_id===id))alertGifts.push({memorial_id:id,name});
  if(name===DRAFT_NAME){header.querySelector('h2').textContent='Your keepsake setup';quickStartNew.add(id);}
 
  const actions=el('div',null,{class:'actions'});const returnBtn=[...header.querySelectorAll('button')].find(b=>b.textContent==='Your memorials');
@@ -542,32 +630,15 @@ showMemorial=async function(id){
  }
  overview.append(stats);
  const pending=tributes?.querySelector('p:nth-of-type(2)');
- if(pending)overview.append(el('p',pending.textContent,{class:'muted'}));
+ const overviewNote=pending?el('p',pending.textContent,{class:'muted'}):null;
+ if(overviewNote)overview.append(overviewNote);
  overview.append(el('p','Saved edits are private until you publish the selected content. Visitors see only the version you approve.',{class:'btd-help-note'}));
  const notifications=el('section',null,{class:'panel'});
  notifications.append(el('h2','Notifications'),el('p','Review visitor activity and manage alerts on this device.'));
  const activity=ownerTributeActivity.get(tributes);
- const activitySummary=el('div',null,{class:'btd-owner-stats'});
- if(activity){
-  const count=Number(activity.pending_count)||0;
-  for(const [n,t] of [[Number(activity.candle_count)||0,'Candles lit'],[count,'Memories awaiting review']]){
-   const card=el('div',null,{class:'btd-owner-stat'});card.append(el('strong',String(n)),el('span',t));activitySummary.append(card);
-  }
-  notifications.append(activitySummary);
-  if(!count)notifications.append(el('p','No visitor memories awaiting approval.',{class:'muted'}));
-  if(activity.candles?.length){
-   notifications.append(el('h3','Recent named candles'));
-   for(const c of activity.candles.slice(0,8)){
-    const row=el('div',null,{class:'row'});row.append(el('strong',c.display_name+' lit a candle'),el('p',new Date(c.created_at).toLocaleString(),{class:'muted'}));notifications.append(row);
-   }
-  }
-  if(count){
-   notifications.append(el('h3','Memories awaiting approval'));
-   for(const m of (activity.memories||[]).filter(m=>m.status==='pending').slice(0,8)){
-    const row=el('div',null,{class:'row'});row.append(el('strong',(m.display_name||'Anonymous')+' shared a memory'));notifications.append(row);
-   }
-  }
- }else notifications.append(el('p','Visitor activity is not available for this memorial yet.',{class:'muted'}));
+ const summary=el('div');
+ notifications.append(summary);
+ renderActivitySummary(summary,activity);
  const pushPanel=el('section',null,{class:'panel'});
  pushPanel.append(el('h2','Phone notifications'),el('p','Checking optional phone notification availability…'),el('p','Preservation reminders can be reviewed from Your memorials.',{class:'muted'}));
  const mediaPublication=el('section',null,{class:'panel'});
@@ -594,6 +665,7 @@ showMemorial=async function(id){
   if(!sections.has(key))key='home';selected=key;memorialSections.set(id,key);
   sections.forEach((g,k)=>{g.hidden=k!==key;if(g.hidden)for(const player of g.querySelectorAll('video,audio'))player.pause();});
   for(const [k,b] of btns)b.setAttribute('aria-pressed',String(k===key));
+  if(scroll&&(key==='notifications'||key==='tributes'))view.refresh();
   if(scroll)workspace.scrollIntoView({block:'start',behavior:'smooth'});
  };
  for(const [key,icon,label,parts] of defs){
@@ -647,7 +719,8 @@ showMemorial=async function(id){
   }
  }
  jump(notifications,'Review visitor tributes','tributes');
- notifications.append(button('Refresh activity',()=>run(async mark=>{if(valid(mark))await showMemorial(id);}), 'secondary'));
+ const view=bindActivity({id,current,sections,select,notifications,summary,tributes,overviewNote,
+  navButton:btns.find(([key])=>key==='notifications')[1],initial:activity});
  jump(privacy,'Manage notifications','notifications');
  loadPilotPushControls(id,pushPanel,current);
  loadPilotExtraControls(id,mediaPublication,resting,current,selectorMedia.get(media));
@@ -807,6 +880,18 @@ async function loadFamilyAccess(id,p,current){
   renderCollabSubmissions(p,d.submissions||[],id,d.editable,()=>showMemorial(id),current);
  }catch{if(valid(current)&&p.isConnected)p.append(el('p','Family access settings could not be loaded. Existing memorial content is unchanged. Please refresh.'));}
 }
+// The write already succeeded. A failed follow-up read must never invite a second submission.
+async function refreshAfterContribution(mark,refresh,notice){
+ if(!valid(mark))return;
+ try{await refresh();}
+ catch{
+  if(!valid(mark))return;
+  clear();addAccount();
+  const card=panel('Saved','The list could not be updated. Refresh to see your changes.');
+  card.append(button('Refresh list',()=>run(refresh)),button('Your memorials',()=>run(boot),'secondary'));
+ }
+ if(valid(mark))say(notice);
+}
 function renderCollabSubmissions(p,items,id,reviewer,refresh,current){
  const pending=items.filter(x=>x.state==='pending');const older=items.filter(x=>x.state!=='pending');
  if(!pending.length)p.append(el('p','No family submissions awaiting review.',{class:'muted'}));
@@ -818,7 +903,7 @@ function renderCollabSubmissions(p,items,id,reviewer,refresh,current){
    const decide=approve=>run(async mark=>{
     if(!confirm(approve?'Approve this contribution into private saved content? The owner must still publish selected changes.':'Decline this contribution? The file or text is retained privately in review history.'))return;
     await collabCall('review',{p_mid:id,p_id:item.id,p_approve:approve});
-    if(valid(mark)){await refresh();say(approve?'Contribution approved into private saved content.':'Contribution declined.');}
+    await refreshAfterContribution(mark,refresh,approve?'Contribution approved into private saved content.':'Contribution declined.');
    });
    row.append(button('Approve into saved content',()=>decide(true)),button('Decline',()=>decide(false),'secondary'));
   }return row;
@@ -826,16 +911,134 @@ function renderCollabSubmissions(p,items,id,reviewer,refresh,current){
  for(const item of pending)p.append(rowFor(item));
  if(older.length){const details=el('details');details.append(el('summary','Submission history ('+older.length+')'));for(const item of older)details.append(rowFor(item));p.append(details);}
 }
-async function uploadFamilyFile(id,file){
+// A new selection matched existing content. Keep the current form and all edits.
+// The server returns only an ID. Look it up again before displaying private media.
+function showExistingMedia(id,mediaId,mark,picker,{submission=false,notify=say,possible=false,kind}={}){
+ if(!valid(mark)||!picker.isConnected)return;
+ const title=possible?(submission?'You may have submitted this file':'This may already be in your memories'):(submission?'Already submitted':'Already in your memories');
+ const itemName=kind==='video'?'video':'photo';
+ const message=possible
+  ?(submission
+    ?'You submitted a '+itemName+' with the same name and size, but the files aren’t identical. Submitting another copy sends this '+itemName+' for review and uses more storage.'
+    :'A saved '+itemName+' has the same name and size, but the files aren’t identical. Saving another copy keeps both '+itemName+'s and uses more storage.')
+  :(submission?'You already submitted this file.':'This file has already been saved.')+' No additional storage was used.';
+ notify(title+'. '+message);
+ const box=el('dialog',null,{class:'btd-duplicate','aria-labelledby':'btd-duplicate-title','aria-describedby':'btd-duplicate-note'});
+ if(typeof box.showModal!=='function')return;
+ const heading=el('h2',title,{id:'btd-duplicate-title',tabindex:'-1',autofocus:''});
+ const actions=el('div',null,{class:'btd-duplicate-actions'}),content=el('div',null,{role:'status'});
+ const close=button(possible?'Cancel':'Close',()=>box.close(),possible||submission?'':'secondary');
+ const active=()=>valid(mark)&&box.isConnected&&box.open&&picker.isConnected;
+ let gallery;
+ if(!submission){
+  const view=button('View saved copy',async()=>{
+   if(!active()||view.disabled)return;
+   view.disabled=true;content.textContent='Opening your saved copy…';
+   try{
+    const saved=await rpc('editor',{p_memorial:id});
+    if(!active())return;
+    const item=saved?.id===id&&saved.media?.find(m=>m.id===mediaId&&m.path&&(m.kind==='photo'||m.kind==='video'));
+    if(!item)throw Error();
+    gallery=privateGallery(box,mark,saved.media,saved.media_details||[],true,[item]);
+    content.replaceChildren(gallery.card(item));
+    view.remove();close.focus({preventScroll:true});
+   }catch{
+    if(!active())return;
+    content.textContent='Unable to open this copy. Try again or check Photos & Media.';
+    view.disabled=false;
+   }
+  });
+  actions.append(view);
+ }
+ actions.append(close);
+ if(possible){
+  box.classList.add('btd-possible');
+  heading.removeAttribute('autofocus');close.setAttribute('autofocus','');
+  actions.append(button(submission?'Submit another copy':'Save another copy',()=>{
+   if(active())box.close('different');
+  },'secondary'));
+ }
+ box.append(heading,el('p',message,{id:'btd-duplicate-note'}),actions,content);
+ root.append(box);box.showModal();
+ // Exact matches are informational. A possible match pauses this upload until
+ // an explicit choice. Revoking access or leaving the form always cancels it.
+ let decide;
+ const decision=possible?new Promise(resolve=>{decide=resolve;}):undefined;
+ function dispose(){
+  privateViews.delete(dispose);
+  gallery?.dispose();box.remove();
+  decide?.(false);
+ }
+ privateViews.add(dispose);
+ box.addEventListener('close',()=>{
+  const current=valid(mark)&&picker.isConnected&&box.isConnected;
+  decide?.(current&&box.returnValue==='different');
+  dispose();
+  if(!current)return;
+  if(!possible)picker.focus({preventScroll:true});
+  else if(box.returnValue!=='different')requestAnimationFrame(()=>{
+   if(valid(mark)&&picker.isConnected)(picker.closest('.btd-quick-dialog')?.querySelector('.btd-quick-preview button')||picker).focus({preventScroll:true});
+  });
+ },{once:true});
+ return decision;
+}
+// A POST may have committed even if its response never reached this screen.
+// Keep the selection for recovery. Only retry an uncertain POST after review.
+const unconfirmedMedia=new WeakSet();
+// One ID per selected File, including a retry when the original response was lost.
+const uploadAttempts=new WeakMap();
+async function sendSelectedFile(endpoint,options,where,picker,notify=say){
+ const mark=epoch;
+ const file=options.body;
+ options.headers['x-file-bytes']=String(file.size);
+ if(!uploadAttempts.has(file)){
+  if(!globalThis.crypto?.getRandomValues)throw Error('Please open this page in an up-to-date browser before uploading.');
+  const bytes=crypto.getRandomValues(new Uint8Array(16));
+  bytes[6]=(bytes[6]&15)|64;bytes[8]=(bytes[8]&63)|128;
+  const hex=Array.from(bytes,b=>b.toString(16).padStart(2,'0')).join('');
+  uploadAttempts.set(file,[hex.slice(0,8),hex.slice(8,12),hex.slice(12,16),hex.slice(16,20),hex.slice(20)].join('-'));
+ }
+ options.headers['x-upload-request']=uploadAttempts.get(file);
+ const warning='We couldn’t confirm the upload. Check '+where+' before trying again to avoid a duplicate. If you’re unsure, contact support.';
+ if(unconfirmedMedia.has(file)&&!confirm('This file may already be saved. Have you checked '+where+' and confirmed it is missing? Choose OK to send it again.'))throw Error(warning);
+ const uncertain=()=>{unconfirmedMedia.add(file);return Error(warning);};
+ let response,result;
+ async function send(){
+  try{response=await fetch(API+'/functions/v1/'+endpoint,options);}
+  catch{throw uncertain();}
+  if(response.status===413)throw Error('Choose a smaller file. The individual-file limit is 50 MB.');
+  try{result=await response.json();}catch{throw uncertain();}
+ }
+ await send();
+ if(response.status===409&&result?.possible_duplicate===true&&typeof result.id==='string'&&result.id.trim()&&
+    ['photo','video'].includes(options.headers['x-media-kind'])&&valid(mark)&&picker?.isConnected){
+  unconfirmedMedia.delete(file);
+  const submission=endpoint==='pilot-collab-media';
+  const confirmed=await showExistingMedia(options.headers['x-memorial-id'],result.id,mark,picker,{submission,notify,possible:true,kind:options.headers['x-media-kind']});
+  if(!confirmed||!valid(mark)||!picker.isConnected)throw Error(submission?'No new copy was submitted.':'No new copy was added.');
+  // Keep the same file and request ID. This consent applies only to this send.
+  options.headers['x-confirm-different']='yes';
+  notify(submission?'Submitting another copy… keep this screen open.':'Saving another copy… keep this screen open.');
+  await send();
+ }
+ if(!response.ok){
+  if(response.status>=500||response.status===408)throw uncertain();
+  if(result?.error==='Upload interrupted')throw Error('Upload interrupted. Reconnect, then try the selected file again.');
+  throw Error(result?.error||'Could not upload this file. Check the file and your connection.');
+ }
+ if(result?.saved!==true||typeof result.id!=='string'||!result.id.trim())throw uncertain();
+ unconfirmedMedia.delete(file);
+ if(options.headers['x-confirm-different']==='yes'&&result.duplicate!==true)return {...result,anotherCopy:true};
+ return result;
+}
+async function uploadFamilyFile(id,file,picker){
  if(!file||file.size<1||file.size>50*1048576)throw Error('Choose one file up to 50 MB.');
  let mime=(file.type||'').toLowerCase();const extensions={jpg:'image/jpeg',jpeg:'image/jpeg',png:'image/png',gif:'image/gif',webp:'image/webp',heic:'image/heic',heif:'image/heif',mov:'video/quicktime',mp4:'video/mp4',webm:'video/webm',m4a:'audio/mp4',wav:'audio/wav',mp3:'audio/mpeg',aac:'audio/aac',ogg:'audio/ogg'};
  if(mime==='audio/x-m4a')mime='audio/mp4';if(!mime||mime==='application/octet-stream')mime=extensions[file.name.split('.').pop().toLowerCase()]||'';
  const kind=mime.startsWith('image/')?'photo':mime.startsWith('video/')?'video':mime.startsWith('audio/')?'audio':null;if(!kind)throw Error('Choose a supported photo, video or audio file.');
  const {data,error}=await client.auth.getSession();if(error||!data.session)throw Error('Sign in again.');
  say('Submitting file… keep this screen open.');
- const r=await fetch(API+'/functions/v1/pilot-collab-media',{method:'POST',headers:{authorization:'Bearer '+data.session.access_token,apikey:KEY,'content-type':mime,'x-memorial-id':id,'x-media-kind':kind,'x-file-label':encodeURIComponent(file.name.slice(0,150))},body:file});
- let json;try{json=await r.json();}catch{throw Error('File submission could not be confirmed. Contact support before retrying.');}
- if(!r.ok||!json.saved)throw Error(json.error||'File submission could not be confirmed.');
+ return sendSelectedFile('pilot-collab-media',{method:'POST',headers:{authorization:'Bearer '+data.session.access_token,apikey:KEY,'content-type':mime,'x-memorial-id':id,'x-media-kind':kind,'x-file-label':encodeURIComponent(file.name.slice(0,150))},body:file},'Your submissions on the refreshed shared memorial',picker);
 }
 async function showCollaborator(id){
  const mark=epoch,d=await collabCall('dashboard',{p_mid:id});if(!valid(mark)||!d)return;
@@ -843,13 +1046,21 @@ async function showCollaborator(id){
  const header=panel(d.name,roleTitle(d.role));header.append(el('p',roleDescription(d.role)),button('Your memorials',()=>run(boot),'secondary'));
  const manager=d.role==='co_manager';
  const add=panel('Submit a contribution','New content remains private until approved and published by the owner.');
- const sf=formFor(add,'Submit for approval',async m=>{await collabCall('submit',{p_mid:id,p_kind:kind.value,p_title:title.value,p_details:details.value,p_date:kind.value==='timeline'?(date.value||null):null});if(valid(m)){await showCollaborator(id);say('Contribution submitted for review.');}});
+ const sf=formFor(add,'Submit for approval',async m=>{await collabCall('submit',{p_mid:id,p_kind:kind.value,p_title:title.value,p_details:details.value,p_date:kind.value==='timeline'?(date.value||null):null});await refreshAfterContribution(m,()=>showCollaborator(id),'Contribution submitted for review.');});
  const kindLabel=el('label','Contribution type');const kind=el('select');for(const [v,t] of [['memory','Written memory'],['timeline','Timeline milestone'],['family','Family tree information']])kind.append(el('option',t,{value:v}));kindLabel.append(kind);sf.form.append(kindLabel);
  const title=field(sf.form,'Title or name','text',{required:true,maxlength:200});
- const date=field(sf.form,'Milestone date (optional)','date');date.parentElement.hidden=true;kind.addEventListener('change',()=>date.parentElement.hidden=kind.value!=='timeline');
+ const date=field(sf.form,'Milestone date (optional)','date');const showDate=()=>{date.disabled=date.parentElement.hidden=kind.value!=='timeline';};kind.addEventListener('change',showDate);showDate();
  const details=field(sf.form,'Details','textarea',{maxlength:10000,rows:4});sf.submit();
- const mf=formFor(add,'Submit photo, video or recording',async m=>{await uploadFamilyFile(id,file.files?.[0]);if(valid(m)){await showCollaborator(id);say('File submitted for private review.');}});
- const file=field(mf.form,'Choose file (up to 50 MB)','file',{required:true,accept:'image/*,video/*,audio/*,.m4a,.heic,.heif,.mov'});mf.submit();
+ const mf=formFor(add,'Submit photo, video or recording',async m=>{
+  const selected=file.files?.[0];file.disabled=true;
+  let result;
+  try{result=await uploadFamilyFile(id,selected,file);}finally{file.disabled=false;}
+  file.value='';
+  if(result.duplicate===true)return showExistingMedia(id,result.id,m,file,{submission:true});
+  await refreshAfterContribution(m,()=>showCollaborator(id),result.anotherCopy?'Another copy was submitted for private review.':'File submitted for private review.');});
+ const file=field(mf.form,'Choose file (up to 50 MB)','file',{required:true,accept:'image/*,video/*,audio/*,.m4a,.heic,.heif,.mov'});
+ mf.form.append(el('small','Choose a JPG or JPEG if you want the owner to be able to publish a photo. Other supported photo formats remain private.',{class:'muted'}));
+ mf.submit();
  const review=panel(manager?'Family submissions':'Your submissions');renderCollabSubmissions(review,d.submissions||[],id,manager,()=>showCollaborator(id),mark);
  if(manager&&d.story){
   const story=panel('Edit saved life story','Changes are private until the owner publishes them.');
@@ -898,13 +1109,13 @@ function savedEntryDetails(p,d,id,kind,publication){
   try{
    if(choice){
     if(!choice.uploaded){
-     const upload=await ownerUploadFile(id,choice.file,'photo',message=>{if(current())portraitNote.textContent=message;});
+     const upload=await ownerUploadFile(id,choice.file,'photo',message=>{if(current())portraitNote.textContent=message;},select);
      if(!current())return;
      if(upload?.saved!==true||typeof upload.id!=='string'||!upload.id.trim())throw Error('Upload could not be confirmed. Check Photos & Media before trying again.');
-     choice.uploaded=upload.id;
+     choice.uploaded=upload.id;choice.reused=upload.duplicate===true;choice.anotherCopy=upload.anotherCopy===true;
     }
     args.p_photo=choice.uploaded;
-    portraitNote.textContent='Photo saved privately. Attaching portrait…';
+    portraitNote.textContent=choice.reused?'Using your saved photograph. Attaching portrait…':'Photo saved privately. Attaching portrait…';
    }
    const result=await parityCall(family?'save_family_details':'save_entry_details',args);
    if(!current())return;
@@ -917,7 +1128,7 @@ function savedEntryDetails(p,d,id,kind,publication){
    for(const [n,disabled] of fields)n.disabled=disabled;
   }
   await showMemorial(id);
-  if(valid(stamp))say(family?'Family details saved privately. Review and publish the family tree when you’re ready.':'Advanced details saved privately. Republish selected content when ready.');
+  if(valid(stamp))say((choice?.reused?'Used your saved photograph. No additional storage was used. ':choice?.anotherCopy?'Another copy was saved privately. Your earlier photo is unchanged. ':'')+(family?'Family details saved privately. Review and publish the family tree when you’re ready.':'Advanced details saved privately. Republish selected content when ready.'));
  });
  let birth,death,life,bio,year,precision,photo,portraitConsent,loadPortrait;
  let missing=false,portraitGallery,pending=null,portraitNote;
@@ -1319,20 +1530,112 @@ function advancedResting(p,d,id,extras){
  form.append(feedback);
  const visible=parityCheck(form,'Share the address, plot and map coordinates on the public memorial',publicPlace&&r.visible===true);submit();const preview=el('a','Preview map location',{target:'_blank',rel:'noopener noreferrer'});function link(){const q=lat.value&&lon.value?lat.value+','+lon.value:address.value.trim();preview.hidden=!q;if(q)preview.href='https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(q);}for(const x of [address,lat,lon])x.addEventListener('input',link);link();form.append(preview);
 }
-async function loadNoticePanel(id,p,current){
- try{
- const d=await parityCall('notifications',{p_mid:id});if(!valid(current)||!p.isConnected)return;const pref=d.prefs||{};
- p.append(el('p',String(d.unread||0)+' unread notifications',{class:'btd-help-note'}));
+function renderActivitySummary(notifications,activity){
+ const activitySummary=el('div',null,{class:'btd-owner-stats'});
+ if(activity){
+  const count=Number(activity.pending_count)||0;
+  for(const [n,t] of [[Number(activity.candle_count)||0,'Candles lit'],[count,'Memories awaiting review']]){
+   const card=el('div',null,{class:'btd-owner-stat'});card.append(el('strong',String(n)),el('span',t));activitySummary.append(card);
+  }
+  notifications.append(activitySummary);
+  if(!count)notifications.append(el('p','No visitor memories awaiting approval.',{class:'muted'}));
+  if(activity.candles?.length){
+   notifications.append(el('h3','Recent named candles'));
+   for(const c of activity.candles.slice(0,8)){
+    const row=el('div',null,{class:'row'});row.append(el('strong',c.display_name+' lit a candle'),el('p',new Date(c.created_at).toLocaleString(),{class:'muted'}));notifications.append(row);
+   }
+  }
+  if(count){
+   notifications.append(el('h3','Memories awaiting approval'));
+   for(const m of (activity.memories||[]).filter(m=>m.status==='pending').slice(0,8)){
+    const row=el('div',null,{class:'row'});row.append(el('strong',(m.display_name||'Anonymous')+' shared a memory'));notifications.append(row);
+   }
+  }
+ }else notifications.append(el('p','Visitor activity is not available for this memorial yet.',{class:'muted'}));
+}
+// Update just the read-only rows. Never rebuild a user's unsaved editor,
+// visitor settings, phone preferences or other memorial sections on a push.
+function bindActivity({id,current,sections,select,notifications,summary,tributes,overviewNote,navButton,initial}){
+ const group=sections.get('notifications');
+ const inbox=el('section',null,{class:'panel','aria-labelledby':'btd-inbox-heading'});
+ const heading=el('h2','Activity inbox',{id:'btd-inbox-heading'});
+ const message=el('p','Loading activity…',{role:'status',class:'muted'});
+ const entries=el('div');
+ inbox.append(heading,message,entries);
+ notifications.after(inbox);
+ const prefs=parityPanel(group,'Notification preferences');
+ const live=()=>valid(current)&&group.isConnected;
+ let version=0;
+ function renderSummary(data){
+  summary.replaceChildren();
+  renderActivitySummary(summary,data);
+  const count=Number(data.pending_count)||0;
+  navButton.querySelector('.btd-notification-badge')?.remove();
+  if(count)navButton.append(el('span',String(count)+' awaiting review',{class:'btd-notification-badge'}));
+  if(overviewNote)overviewNote.textContent=data.candle_count+' candles lit · '+count+' memories awaiting approval';
+  if(tributes){
+   const note=tributes.querySelector('p:nth-of-type(2)');
+   if(note)note.textContent=overviewNote?.textContent||data.candle_count+' candles lit · '+count+' memories awaiting approval';
+   const rows=tributes.querySelector('[data-review-rows]');
+   if(rows){rows.replaceChildren();drawTributeRows(id,rows,data);}
+  }
+  if(initial)Object.assign(initial,data);
+ }
+ function read(item){
+  return run(async mark=>{
+   await parityCall('read_notice',{p_mid:id,p_id:item?.id??null});
+   if(valid(mark)&&live())await refresh({focus:true});
+  });
+ }
+ function renderInbox(d){
+  entries.replaceChildren();
+  if(!prefs.querySelector('form'))renderNoticePreferences(id,prefs,d.prefs||{});
+  entries.append(el('p',String(d.unread||0)+' unread notifications',{class:'btd-help-note'}));
+  if(!d.items?.length)entries.append(el('p','No activity yet.'));
+  if(d.unread)entries.append(button('Mark all as read',()=>read(null),'secondary'));
+  for(const item of d.items||[]){
+   const row=el('div',null,{class:'row'});
+   row.append(el('strong',item.title),el('p',new Date(item.created_at).toLocaleString()+(item.read_at?' · Read':' · Unread'),{class:'muted'}));
+   if(!item.read_at)row.append(button('Mark as read',()=>read(item),'secondary'));
+   entries.append(row);
+  }
+ }
+ async function refresh({focus=false,initialLoad=false}={}){
+  if(!live())return;
+  const request=++version;
+  const [activity,notices]=await Promise.allSettled([
+   initialLoad&&initial?initial:client.rpc('btd_pilot_owner_tributes',{p_memorial_id:id}).then(r=>{
+    if(r.error||!r.data)throw Error();return r.data;
+   }),
+   parityCall('notifications',{p_mid:id})
+  ]);
+  if(!live()||request!==version)return;
+  if(activity.status==='fulfilled'&&activity.value!==initial)renderSummary(activity.value);
+  if(notices.status==='fulfilled'&&notices.value)renderInbox(notices.value);
+  const ok=activity.status==='fulfilled'&&notices.status==='fulfilled'&&!!notices.value;
+  message.hidden=ok;
+  message.textContent=ok?'':'Some activity could not be refreshed. Tap Refresh activity to try again.';
+  if(focus&&!group.hidden){
+   focusActivity(heading);
+   requestAnimationFrame(()=>{if(live()&&!group.hidden&&document.activeElement===heading)heading.scrollIntoView({block:'start',behavior:'instant'});});
+  }
+ }
+ const view={id,live,refresh,
+  open(){select('notifications',false);focusActivity(heading);refresh({focus:true});},
+  resume(){if(!group.hidden||sections.get('tributes')?.hidden===false)refresh();}
+ };
+ activityView=view;
+ notifications.append(button('Refresh activity',()=>refresh({focus:true}),'secondary'));
+ refresh({initialLoad:true});
+ return view;
+}
+function renderNoticePreferences(id,p,pref){
  const {form,submit}=formFor(p,'Save notification preferences',async mark=>{
  await parityCall('notification_prefs',{p_mid:id,p_birthday:birthday.checked,p_remembrance:anniversary.checked,p_family:family.checked,p_push:push.checked,p_timezone:tz.value.trim()});if(valid(mark)){await showMemorial(id);say('Notification preferences saved. Phone delivery requires enabling this device in Phone notifications.');}
  });
  const birthday=parityCheck(form,isLiving(id)?'Annual birthday reminder':'Birthday remembrance each year',pref.birthday),anniversary=parityCheck(form,'Remembrance anniversary each year',pref.remembrance),family=parityCheck(form,'Family invitation and contribution activity',pref.family),push=parityCheck(form,'Also deliver these reminders to my enabled phone(s)',pref.send_push);
  if(isLiving(id))anniversary.parentElement.remove();
  const tz=parityField(form,'Time zone (IANA name)','text',pref.timezone||Intl.DateTimeFormat().resolvedOptions().timeZone||'America/Chicago',{required:true,maxlength:100});form.append(el('p','February 29 anniversaries are observed on February 28 in non-leap years. You can turn reminders off at any time.',{class:'muted'}));submit();
- p.append(el('h3','Activity inbox'));if(!d.items?.length)p.append(el('p','No new activity yet. Existing recent tributes are shown above.'));
- if(d.unread)p.append(button('Mark all as read',()=>run(async mark=>{await parityCall('read_notice',{p_mid:id,p_id:null});if(valid(mark))await showMemorial(id); }),'secondary'));
- for(const item of d.items||[]){const row=el('div',null,{class:'row'});row.append(el('strong',item.title),el('p',new Date(item.created_at).toLocaleString()+(item.read_at?' · Read':' · Unread'),{class:'muted'}));if(!item.read_at)row.append(button('Mark as read',()=>run(async mark=>{await parityCall('read_notice',{p_mid:id,p_id:item.id});if(valid(mark))await showMemorial(id); }),'secondary'));p.append(row);}
- }catch{if(valid(current)&&p.isConnected)p.append(el('p','Could not load notification preferences. Please refresh.'));}
 }
 async function loadGuardianPanel(id,p,current,refresh){
  try{
@@ -1556,7 +1859,8 @@ function privateGallery(container,mark,files,details=[],inPreview=false,galleryP
      if(!alive())return finish(null);
      const {data,error}=await client.storage.from('memorial-media').download(item.path);
      if(!alive())return finish(null);
-     if(error||!data)throw Error();
+     // Never offer a partial file as the original, even on a successful response.
+     if(error||!data?.size||(item.bytes!=null&&data.size!==Number(item.bytes)))throw Error();
      entry.url=URL.createObjectURL(data);finish(entry.url);
     }catch{cache.delete(item.path);finish(null);}
     finally{active--;pump();}
@@ -1596,6 +1900,11 @@ function privateGallery(container,mark,files,details=[],inPreview=false,galleryP
   if(photos.length>1){
    controls.append(button('Previous',()=>show(index-1),'secondary'),button('Next',()=>show(index+1),'secondary'));
    photo.addEventListener('pointerdown',e=>{touch=e.isPrimary&&e.pointerType!=='mouse'?e:null;});
+   photo.addEventListener('touchmove',e=>{
+    if(!touch||e.touches.length!==1||!e.cancelable)return;
+    const dx=e.touches[0].clientX-touch.clientX,dy=e.touches[0].clientY-touch.clientY;
+    if(Math.abs(dx)>12&&Math.abs(dx)>Math.abs(dy)*1.35)e.preventDefault();
+   },{passive:false});
    photo.addEventListener('pointercancel',()=>{touch=null;});
    photo.addEventListener('pointerup',e=>{const t=touch;touch=null;if(!t||t.pointerId!==e.pointerId)return;const dx=e.clientX-t.clientX,dy=e.clientY-t.clientY;if(Math.abs(dx)>45&&Math.abs(dx)>Math.abs(dy)*1.35)show(index+(dx<0?1:-1));});
    box.addEventListener('keydown',e=>{if(e.key==='ArrowRight'||e.key==='ArrowLeft'){e.preventDefault();show(index+(e.key==='ArrowRight'?1:-1));}});
@@ -1830,7 +2139,6 @@ async function loadParityEnhancements(id,sections,overview,current,activity,sele
  for(const [kind,label] of [['photo','Photographs'],['video','Videos'],['audio','Voice recordings']]){const list=(saved.media||[]).filter(x=>x.kind===kind);storage.append(el('p',label+': '+list.length+' · '+formatBytes(list.reduce((n,m)=>n+Number(m.bytes||0),0))));}
  storage.append(button('Download complete memorial ZIP',()=>run(async mark=>{if(!confirm('Download a private archive of saved memorial information and original media? Large backups may take time and use mobile data.'))return;await downloadMemorialArchive(id,d,mark);})));
 
- loadNoticePanel(id,parityPanel(sections.get('notifications'),'Notification preferences & inbox'),current);
  loadGuardianPanel(id,parityPanel(sections.get('access'),'Legacy Guardian'),current,()=>showMemorial(id));
  }catch{if(valid(current)&&overview.isConnected)overview.append(el('p','Some advanced settings could not be loaded. Refresh to try again. Your existing memorial content remains saved.',{class:'btd-help-note'}));}
 }
@@ -1856,7 +2164,7 @@ function quickStartLaunch(overview,id,current,select){
  box.append(launch,timelineGuide(()=>{if(valid(current)&&overview.isConnected)select('timeline');}));overview.prepend(box);
  if(quickStartNew.delete(id)){const go=()=>{if(valid(current)&&overview.isConnected)openOwnerQuickStart(id,current,select,overview);};setTimeout(go,0);}
 }
-async function ownerUploadFile(id,f,expectedKind=null,onProgress=say){
+async function ownerUploadFile(id,f,expectedKind=null,onProgress=say,picker){
  if(!f||f.size<1||f.size>50*1048576)throw Error('Choose one file up to 50 MB.');
  let mime=(f.type||'').toLowerCase().split(';')[0].trim();
  const extensions={jpg:'image/jpeg',jpeg:'image/jpeg',png:'image/png',gif:'image/gif',webp:'image/webp',heic:'image/heic',heif:'image/heif',mov:'video/quicktime',mp4:'video/mp4',webm:'video/webm',m4a:'audio/mp4',wav:'audio/wav',mp3:'audio/mpeg',aac:'audio/aac',ogg:'audio/ogg'};
@@ -1866,11 +2174,7 @@ async function ownerUploadFile(id,f,expectedKind=null,onProgress=say){
  if(!kind||expectedKind&&kind!==expectedKind)throw Error('Choose a supported '+(expectedKind==='photo'?'photo':expectedKind==='audio'?'audio recording':expectedKind==='video'?'video':'photo, video or audio file')+'.');
  const {data,error}=await client.auth.getSession();if(error||!data.session)throw Error('Sign in again.');
  onProgress('Uploading… keep this screen open.');
- const response=await fetch(API+'/functions/v1/private-gift-media',{method:'POST',headers:{authorization:'Bearer '+data.session.access_token,apikey:KEY,'content-type':mime,'x-memorial-id':id,'x-media-kind':kind,'x-file-label':encodeURIComponent((f.name||'Memory').slice(0,150))},body:f});
- if(response.status===413)throw Error('Choose a smaller file. The individual-file limit is 50 MB.');
- let result;try{result=await response.json();}catch{throw Error('Upload could not be confirmed. Check Photos & Media before trying again.');}
- if(!response.ok||!result.saved)throw Error(result.error||'Upload could not be confirmed. Check Photos & Media before trying again.');
- return result;
+ return sendSelectedFile('private-gift-media',{method:'POST',headers:{authorization:'Bearer '+data.session.access_token,apikey:KEY,'content-type':mime,'x-memorial-id':id,'x-media-kind':kind,'x-file-label':encodeURIComponent((f.name||'Memory').slice(0,150))},body:f},'Photos & Media on the refreshed dashboard',picker,onProgress);
 }
 async function openOwnerQuickStart(id,current,select,overview){
  if(!valid(current)||!overview.isConnected||overview.querySelector('.btd-quick-dialog'))return;
@@ -1892,7 +2196,10 @@ async function openOwnerQuickStart(id,current,select,overview){
   if(!force&&dirty()&&!confirm('Leave this step without saving? Your earlier saves will stay.'))return;
   if(done)quickStartRemember(id,'complete');else quickStartRemember(id,step);
   disposed=true;cleanup();observer.disconnect();window.removeEventListener('pagehide',dispose);dialog.close();dialog.remove();
-  if(persisted&&valid(current)){memorialSections.set(id,'home');await showMemorial(id);say(done?'Quick Start complete. Your saved changes are private until you publish.':'Progress saved. Continue Quick Start whenever you’re ready.');}
+  if(persisted&&valid(current)){
+   memorialSections.set(id,'home');
+   await refreshAfterContribution(current,()=>showMemorial(id),done?'Quick Start complete. Your saved changes are private until you publish.':'Progress saved. Continue Quick Start whenever you’re ready.');
+  }
   else if(valid(current)){const launch=overview.querySelector('.btd-quick-launch');if(launch)launch.textContent=done?'Open Quick Start':step>0?'Continue Quick Start':'Open Quick Start';if(done)say('Quick Start complete.');}
   if(returnToTop&&valid(current))dashboardTop(current);
  };
@@ -1990,9 +2297,32 @@ async function openOwnerQuickStart(id,current,select,overview){
      }catch(e){stopTracks();acquiring=false;if(active()&&stamp===generation){start.disabled=false;pick.disabled=false;stop.hidden=true;status('Could not use the microphone. Allow access in browser settings or choose an existing voice memo.',true);}}
     },'secondary');add(start,stop);
    }else if(kind==='audio')add(el('p','If recording is unavailable, use your phone’s Voice Memos app and choose the saved file above.',{class:'muted'}));
-   const saveFile=async(next=false)=>{if(recording||acquiring){status('Stop the recording first.',true);return;}if(!pending){status('Choose a file or skip this step.',true);return;}await ownerUploadFile(id,pending,kind,status);persisted=true;resetPreview();saved=await read();tally.textContent=(saved.media||[]).filter(x=>x.kind===kind).length+' saved '+label+'(s)';status('Saved privately. You can add another or continue.');if(next)advance(step+1);};
+   const saveFile=async(next=false)=>{
+    if(recording||acquiring){status('Stop the recording first.',true);return;}
+    if(!pending){status('Choose a file or skip this step.',true);return;}
+    pick.disabled=true;
+    let result;
+    try{result=await ownerUploadFile(id,pending,kind,status,pick);}
+    finally{pick.disabled=false;}
+    if(result.duplicate===true){
+     resetPreview();showExistingMedia(id,result.id,current,pick,{notify:status});
+     return false;
+    }
+    persisted=true;resetPreview();
+    const notice=result.anotherCopy?'Another copy was saved privately. Your earlier file is unchanged.':'Saved privately.';
+    try{saved=await read();}
+    catch{
+     if(active()){
+      tally.textContent=notice+' Reopen the dashboard for an updated count.';
+      status(notice+' The list could not refresh. You don’t need to upload this file again.');
+     }
+     return;
+    }
+    tally.textContent=(saved.media||[]).filter(x=>x.kind===kind).length+' saved '+label+'(s)';
+    status(notice+' You can add another or continue.');if(next)advance(step+1);
+   };
    actions.append(stepButton('Save '+label,()=>task(()=>saveFile(false))),stepButton('Continue',()=>{if(recording||acquiring){status('Stop the recording first.',true);return;}if(pending){if(!confirm('Save this file and continue?'))return;task(()=>saveFile(true));}else advance(step+1);},'secondary'),stepButton('Skip for now',()=>{if(dirty()&&!confirm('Discard the unsaved file and continue?'))return;advance(step+1);},'secondary'));
-   foot.append(stepButton('Save & exit',()=>{if(recording||acquiring){status('Stop the recording first.',true);return;}if(!pending){close(false,true);return;}task(async()=>{await saveFile(false);working=false;await close(false,true);});},'secondary'));
+   foot.append(stepButton('Save & exit',()=>{if(recording||acquiring){status('Stop the recording first.',true);return;}if(!pending){close(false,true);return;}task(async()=>{if(await saveFile(false)===false)return;working=false;await close(false,true);});},'secondary'));
   }else{
    add(el('p','Your memories are saved. You can edit or add to them at any time. Finishing Quick Start does not publish anything.'));
    const values=[saved.full_name,lifeDates(saved),saved.biography?(saved.biography.length>200?saved.biography.slice(0,200)+'…':saved.biography):'Not added yet'];
