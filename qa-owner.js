@@ -2172,6 +2172,89 @@ async function ownerUploadFile(id,f,expectedKind=null,onProgress=say,picker){
  onProgress('Uploading… keep this screen open.');
  return sendSelectedFile('private-gift-media',{method:'POST',headers:{authorization:'Bearer '+data.session.access_token,apikey:KEY,'content-type':mime,'x-memorial-id':id,'x-media-kind':kind,'x-file-label':encodeURIComponent((f.name||'Memory').slice(0,150))},body:f},'Photos & Media on the refreshed dashboard',picker,onProgress);
 }
+// The clipboard is built only from these two choices. No memorial or account data.
+function legacyInterviewPrompt(kind,complete){
+ const living=kind==='living';
+ const opening=living?
+  'I am creating a Living Legacy for Beyond the Dates. Interview me about my own life or someone living who wants their story told. First ask whose story this is and what to call them. Use first person when I tell my own story and third person when I tell someone else’s. Keep the story open to the future.':
+  'I am creating an In Memory tribute for Beyond the Dates. Gently interview me about a loved one who has passed away. First ask what I called them. Write about them in the third person, using the name I prefer. Honor their life without assuming how I feel, what I believe or how they died.';
+ const themes=living?
+  ['a vivid everyday moment, a turning point, a person who shaped this life and a hope for the future',
+   'childhood, the places that feel like home, friendships, family or chosen family, work, traditions, turning points, small joys, lessons learned, dreams and a message for the next generation']:
+  ['an everyday habit, a favorite memory, a meaningful milestone and what I want people to remember',
+   'early years, home, relationships, work, interests, familiar sayings, acts of kindness, traditions, milestones, a moment that still makes me smile and what I want future generations to remember'];
+ return [opening,
+  (complete?'Give me a complete interview of up to 12 questions, including any follow-ups.':'Give me a short interview of up to 5 questions, including any follow-ups.')+' Ask one question at a time and wait for my answer. I may speak or type, skip a question, pause, correct an answer or say “finish” at any point. Start with the question above. Let my answers guide you. You could explore '+themes[complete?1:0]+'. Invite a year or date when it fits a memory.',
+  'Use only what I share in this conversation. Preserve my wording and specific details. Never invent dates, family connections, quotes, beliefs or events. Do not request passwords, account details, codes, addresses or private information about children. Leave out anything I say is private.',
+  'When I say “finish” or we reach the limit, stop interviewing. Write five clearly labeled sections in plain text that I can copy separately. Do not use tables. Omit unsupported details. Leave a section empty if needed.',
+  '1. Life Story — '+(complete?'Write up to 5 short paragraphs':'Write one or two short paragraphs')+' in a warm, natural voice. Use everyday details instead of clichés.\n2. Timeline — Put events in order. For each, give a short title, date or year only if known, and brief details on separate lines. Keep undated memories separate.\n3. Family Tree — List only the relationships I confirmed.\n4. Written Memories — Give each memory a short title and its own paragraph.\n5. Tribute — Write one sentence that sounds like me.',
+  'After the five sections, flag uncertain spellings, dates and relationships for me to check before sharing. Offer to revise any section. Begin with just the first question.'].join('\n\n');
+}
+
+function legacyInterviewOffer(open){
+ const offer=button('',open,'btd-interview-offer');
+ const pen=el('span',null,{'aria-hidden':'true'});
+ pen.innerHTML='<svg width="36" height="36" viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round"><path d="M4 36C11 25 18 17 30 9M10 27C11 16 18 5 36 3C35 10 33 15 29 19L23 20L26 22Q20 27 10 27ZM12 35H33M16 20L17 14M21 16H26"/></svg>';
+ const label=el('span');
+ label.append(el('small','Optional'),el('strong','The Legacy Interview'),el('span','Talk or type in ChatGPT to draft a life story and timeline.'));
+ offer.append(pen,label,el('span','›',{'aria-hidden':'true'}));
+ return offer;
+}
+
+function legacyInterviewGuide(kind,back,wasSaved){
+ const living=kind==='living';
+ const guide=el('section',null,{class:'btd-interview','aria-label':'Interview instructions'});
+ const intro=el('p',living?'Tell your own story or help someone living tell theirs.':'Remember a loved one through the moments you shared.');
+ const lengths=el('div',null,{class:'btd-interview-choices',role:'group','aria-label':'Interview length'});
+ const preview=el('details',null,{class:'btd-interview-preview'});
+ const area=el('textarea',null,{readonly:'',rows:'6','aria-label':'Interview prompt',spellcheck:'false',autocomplete:'off'});
+ preview.append(el('summary','Read or copy the prompt by hand'),area);
+ const note=el('p',null,{role:'status','aria-live':'polite',class:'btd-interview-result'});
+ function selectPrompt(){area.focus();area.select();area.setSelectionRange(0,area.value.length);area.scrollTop=0;}
+ const selectAll=button('Select all text',selectPrompt,'secondary');
+ preview.append(selectAll);
+ let complete=false,copying=false;
+ function choose(long){
+  if(copying)return;
+  complete=long;
+  short.setAttribute('aria-pressed',String(!long));full.setAttribute('aria-pressed',String(long));
+  area.value=legacyInterviewPrompt(kind,long);
+  preview.open=false;note.textContent='';
+ }
+ function option(label,count,long){
+  const b=button('',()=>choose(long));b.setAttribute('aria-label',label+' interview, up to '+count+' questions');
+  b.append(el('strong',label),el('span','Up to '+count+' questions'));return b;
+ }
+ const short=option('Short',5,false),full=option('Complete',12,true);
+ lengths.append(short,full);choose(false);
+ const copy=button('Copy interview prompt',async()=>{
+  if(copying)return;
+  copying=short.disabled=full.disabled=copy.disabled=true;
+  try{
+   await navigator.clipboard.writeText(area.value);
+   note.textContent=(complete?'Complete':'Short')+' prompt copied. Paste it into a new ChatGPT chat and send it.';
+  }catch{
+   if(!guide.isConnected)return;
+   preview.open=true;note.textContent='Copy by hand instead. Select all the text below, then choose Copy on your device.';
+   selectPrompt();
+  }finally{copying=short.disabled=full.disabled=copy.disabled=false;}
+ },'btd-interview-copy');
+ const external=(label,href,cls)=>el('a',label+' ↗',{href,target:'_blank',rel:'noopener noreferrer',referrerpolicy:'no-referrer',class:cls,'aria-label':label+' (opens separately)'});
+ const steps=el('ol');
+ const item=(title,info)=>{const li=el('li');li.append(el('strong',title),el('p',info));steps.append(li);return li;};
+ const first=item('Choose your interview','Answer one question at a time. Say “skip” or “finish” at any point.');
+ first.append(lengths,copy,note,preview);
+ const second=item('Paste and send the prompt','Open a new chat and paste the prompt. Send it, then tap Voice to talk, use the microphone to dictate or type your answers. The free plan has voice limits.');
+ second.append(external('Open ChatGPT','https://chatgpt.com/','btd-interview-open'),external('Get the app for iPhone or Android','https://chatgpt.com/download/','btd-interview-download'));
+ const third=item('Bring your story back','Review names, dates and relationships. Copy just the Life Story section and paste it in the box here. Add milestones in Timeline. You can use the family notes, memories and tribute separately. Record audio in the Voice Recording step if you want to keep it.');
+ third.append(button('Return to Life Story',back,'secondary'));
+ guide.append(el('span',living?'Living Legacy':'In Memory',{class:'btd-interview-kind'}),intro);
+ if(wasSaved)guide.append(el('p','Your story was saved privately.',{role:'status',class:'btd-interview-result'}));
+ guide.append(steps);
+ second.querySelector('p').after(el('p','ChatGPT is separate. Only the prompt is copied. Use made-up details on TEST. Keep codes and private information out of chat.',{class:'btd-interview-privacy'}));
+ return guide;
+}
+
 async function openOwnerQuickStart(id,current,select,overview){
  if(!valid(current)||!overview.isConnected||overview.querySelector('.btd-quick-dialog'))return;
  if(busy)return;
@@ -2182,6 +2265,7 @@ async function openOwnerQuickStart(id,current,select,overview){
  dialog.showModal();
  let saved,kind=null,step=quickStartPosition(id),working=false,disposed=false,dirty=()=>false,cleanup=()=>{},persisted=false;
  if(step===6)step=0;
+ let returnFromInterview=null;
  let feedback=null;
  const active=()=>!disposed&&valid(current)&&dialog.isConnected;
  const status=(message,error=false)=>{if(active()&&feedback){feedback.textContent=message;feedback.classList.toggle('btd-quick-error',error);}};
@@ -2199,10 +2283,11 @@ async function openOwnerQuickStart(id,current,select,overview){
   else if(valid(current)){const launch=overview.querySelector('.btd-quick-launch');if(launch)launch.textContent=done?'Open Quick Start':step>0?'Continue Quick Start':'Open Quick Start';if(done)say('Quick Start complete.');}
   if(returnToTop&&valid(current))dashboardTop(current);
  };
- function dispose(){if(disposed)return;disposed=true;cleanup();observer.disconnect();window.removeEventListener('pagehide',dispose);}
+ function dispose(event){if(disposed||(event?.persisted&&step===1))return;disposed=true;cleanup();observer.disconnect();window.removeEventListener('pagehide',dispose);}
  const observer=new MutationObserver(()=>{if(!dialog.isConnected)dispose();});observer.observe(root,{childList:true,subtree:true});
  window.addEventListener('pagehide',dispose);
- dialog.addEventListener('cancel',e=>{e.preventDefault();close();});
+ const closeOrReturn=()=>returnFromInterview?returnFromInterview():close();
+ dialog.addEventListener('cancel',e=>{e.preventDefault();closeOrReturn();});
  async function task(fn){if(working||!active())return;working=true;const buttons=[...dialog.querySelectorAll('button')];buttons.forEach(b=>b.disabled=true);try{await fn();}catch(e){status(e.message||'Could not finish this step. Try again.',true);}finally{working=false;buttons.forEach(b=>{if(b.isConnected)b.disabled=false;});}}
  function advance(n){if(!active())return;step=n;quickStartRemember(id,n);draw();}
  function back(){if(working||step<=0)return;if(dirty()&&!confirm('Discard the unsaved change on this step?'))return;advance(step-1);}
@@ -2219,7 +2304,7 @@ async function openOwnerQuickStart(id,current,select,overview){
  }
  function draw(){
   if(!active())return;cleanup();cleanup=()=>{};dirty=()=>false;dialog.replaceChildren();
-  const top=el('div',null,{class:'btd-quick-top'});top.append(el('span','Step '+(step+1)+' of 6 · '+quickStartSteps[step]),stepButton('Close',()=>close(),'secondary btd-quick-close'));dialog.append(top);
+  const top=el('div',null,{class:'btd-quick-top'});top.append(el('span','Step '+(step+1)+' of 6 · '+quickStartSteps[step]),stepButton('Close',closeOrReturn,'secondary btd-quick-close'));dialog.append(top);
   const progress=el('progress',null,{max:'6',value:String(step+1),'aria-label':'Quick Start progress'});dialog.append(progress);
   const titles=[kind==='living'?'Whose life story are you preserving?':'Whose life are you remembering?',kind==='living'?'Share a life story':'Tell a little of their story','Add a favorite photograph','Save a special video','Preserve a voice memory','Review your memories'];
   const h=el('h2',titles[step],{id:'btd-quick-title',tabindex:'-1'});dialog.append(h);
@@ -2243,6 +2328,52 @@ async function openOwnerQuickStart(id,current,select,overview){
    actions.append(stepButton('Save and continue',()=>task(()=>commit())));
    if(step===1)actions.append(stepButton(saved.biography?'Keep current story':'Skip for now',()=>{if(dirty()&&!confirm('Continue without saving these edits?'))return;advance(step+1);},'secondary'));
    foot.append(stepButton('Save & exit',()=>task(()=>commit(true)),'secondary'));
+   if(step===1){
+    // Preserve the original textarea, including its selection, when switching views.
+    const story=fields.biography;
+    const storyTitle=h.textContent,topButton=top.querySelector('button');
+    let panel=null;
+    const leave=()=>{
+     if(working||!active()||!panel)return;
+     panel.remove();panel=null;returnFromInterview=null;
+     for(const x of [body,actions,foot])x.hidden=false;
+     topButton.textContent='Close';h.textContent=storyTitle;
+     story.focus({preventScroll:true});story.scrollIntoView({block:'center'});
+    };
+    function display(content){
+     panel?.remove();panel=content;
+     for(const x of [body,actions,foot])x.hidden=true;
+     h.textContent='The Legacy Interview';topButton.textContent='Back to story';
+     returnFromInterview=leave;dialog.append(panel);
+     h.focus({preventScroll:true});dialog.scrollTop=0;
+    }
+    function start(){
+     if(working||!active())return;
+     quickStartRemember(id,1);
+     if(!dirty()){display(legacyInterviewGuide(kind,leave,false));return;}
+     const guard=el('section',null,{class:'btd-interview'});
+     const error=el('p',null,{role:'alert',class:'btd-quick-status btd-quick-error'});
+     const save=button('Save story privately',()=>task(async()=>{
+      error.textContent='';
+      const value=story.value.trim();
+      if(!value){error.textContent='Your saved story is still there. Go back to restore it or enter some words before continuing.';return;}
+      try{
+       if(!story.checkValidity())throw Error('Please check your story before saving.');
+       await saveStory({biography:value});
+       ensure();
+       if(saved.biography!==value)throw Error('The saved text did not match your draft. Check Life Story before continuing.');
+       story.value=value;
+       actions.lastElementChild.textContent='Keep current story';
+       display(legacyInterviewGuide(kind,leave,true));
+      }catch(e){error.textContent=e.message||'We could not confirm your save. Your draft is still in the story box.';}
+     }));
+     guard.append(el('strong','You have unsaved edits.'),el('p','Save your changes before opening ChatGPT so you can come back to this story. This updates your private draft and leaves the published version unchanged.'),error);
+     if(story.value.trim())guard.append(save);
+     else guard.append(el('p','An empty draft cannot replace a saved story.'),button('Restore saved text',()=>{story.value=saved.biography||'';leave();},'secondary'));
+     guard.append(button('Back to editing',leave,'secondary'));display(guard);
+    }
+    body.prepend(legacyInterviewOffer(start));
+   }
   }else if(step>=2&&step<=4){
    const kind=['photo','video','audio'][step-2],label=['photograph','video','recording'][step-2],accept={photo:'image/jpeg,image/png,image/webp,image/heic,image/heif,image/gif,.heic,.heif',video:'video/mp4,video/quicktime,video/webm,.mov',audio:'audio/mpeg,audio/mp4,audio/wav,audio/aac,audio/ogg,audio/webm,.m4a,.mp3,.wav,.ogg,.webm'}[kind];
    add(el('p',kind==='photo'?'Choose a photo to preview. You can change or remove it before saving. JPEG photos work best for public portraits and galleries.':kind==='video'?'Choose a short video from your phone. Watch the preview before saving.':'Record a few words now, or select a voice memo you already have.'),el('p','Each file can be up to 50 MB. Your uploads are saved privately, and you can choose what to publish later.',{class:'muted'}));
