@@ -123,7 +123,7 @@ function showPreservation(life){if(life.state==='active')return;
  p.append(el('p','Editing suspension: '+preservationDate(life.suspend_at)),el('p','Earliest retention review: '+preservationDate(life.review_after)),el('p','No automatic deletion or charge. Renewal restores editing on this same memorial. Contact us to renew in person or request additional retention time.'),el('a','Contact support',{href:'mailto:support@beyondthedates.life'}));
 }
 function renderMediaFiles(media,d,mark){
- const files=d.media||[];if(!files.length)return;
+ const files=d.media||[];if(!files.length&&!d.id)return;
  const gallery=privateGallery(media,mark,files,d.media_details||[]);
  editorGalleries.set(media,gallery);
  for(const item of files)media.append(gallery.card(item));
@@ -198,7 +198,7 @@ async function showMemorial(id){const mark=epoch;const life=await rpc('preservat
  const mf=formFor(media,'Upload file',async mark=>{
   const selected=file.files?.[0];file.disabled=true;
   let result;
-  try{result=await ownerUploadFile(id,selected,null,say,file);}
+  try{result=await ownerUploadFile(id,selected,null,say,file,d.media,editorGalleries.get(media));}
   finally{file.disabled=false;}
   file.value='';
   if(result.duplicate===true)return showExistingMedia(id,result.id,mark,file);
@@ -724,7 +724,7 @@ showMemorial=async function(id){
  loadParityEnhancements(id,sections,overview,current,activity,select);
  jump(family,'Invite family to help manage the memorial','access');
  select(selected,false);
- quickStartLaunch(overview,id,current,select);
+ quickStartLaunch(overview,id,current,select,editorGalleries.get(media));
 };
 
 // Use the same heading on the signed-in list without changing the account or activation workflow.
@@ -909,11 +909,11 @@ function renderCollabSubmissions(p,items,id,reviewer,refresh,current){
 }
 // A new selection matched existing content. Keep the current form and all edits.
 // The server returns only an ID. Look it up again before displaying private media.
-function showExistingMedia(id,mediaId,mark,picker,{submission=false,notify=say,possible=false,kind}={}){
+function showExistingMedia(id,mediaId,mark,picker,{submission=false,notify=say,possible=false,kind,visual=null}={}){
  if(!valid(mark)||!picker.isConnected)return;
- const title=possible?(submission?'You may have submitted this file':'This may already be in your memories'):(submission?'Already submitted':'Already in your memories');
+ const title=visual?'This photo may already be saved':possible?(submission?'You may have submitted this file':'This may already be in your memories'):(submission?'Already submitted':'Already in your memories');
  const itemName=kind==='video'?'video':'photo';
- const message=possible
+ const message=visual?'Cancel to keep just the saved photo. Saving another copy keeps both and uses more storage.':possible
   ?(submission
     ?'You submitted a '+itemName+' with the same name and size, but the files aren’t identical. Submitting another copy sends this '+itemName+' for review and uses more storage.'
     :'A saved '+itemName+' has the same name and size, but the files aren’t identical. Saving another copy keeps both '+itemName+'s and uses more storage.')
@@ -954,7 +954,18 @@ function showExistingMedia(id,mediaId,mark,picker,{submission=false,notify=say,p
    if(active())box.close('different');
   },'secondary'));
  }
- box.append(heading,el('p',message,{id:'btd-duplicate-note'}),actions,content);
+ box.append(heading,el('p',message,{id:'btd-duplicate-note'}));
+ let previewUrl;
+ if(visual){
+  previewUrl=URL.createObjectURL(visual.file);
+  const pair=el('div',null,{class:'btd-photo-comparison'});
+  for(const [label,src] of [['Already saved',visual.saved],['Your selection',previewUrl]]){
+   const fig=el('figure');
+   fig.append(el('img',null,{src,alt:label}),el('figcaption',label));pair.append(fig);
+  }
+  box.append(pair);
+ }
+ box.append(actions,content);
  root.append(box);box.showModal();
  // Exact matches are informational. A possible match pauses this upload until
  // an explicit choice. Revoking access or leaving the form always cancels it.
@@ -962,6 +973,7 @@ function showExistingMedia(id,mediaId,mark,picker,{submission=false,notify=say,p
  const decision=possible?new Promise(resolve=>{decide=resolve;}):undefined;
  function dispose(){
   privateViews.delete(dispose);
+  if(previewUrl)URL.revokeObjectURL(previewUrl);
   gallery?.dispose();box.remove();
   decide?.(false);
  }
@@ -1105,7 +1117,7 @@ function savedEntryDetails(p,d,id,kind,publication){
   try{
    if(choice){
     if(!choice.uploaded){
-     const upload=await ownerUploadFile(id,choice.file,'photo',message=>{if(current())portraitNote.textContent=message;},select);
+     const upload=await ownerUploadFile(id,choice.file,'photo',message=>{if(current())portraitNote.textContent=message;},select,d.selectorOrder,portraitGallery);
      if(!current())return;
      if(upload?.saved!==true||typeof upload.id!=='string'||!upload.id.trim())throw Error('Upload could not be confirmed. Check Photos & Media before trying again.');
      choice.uploaded=upload.id;choice.reused=upload.duplicate===true;choice.anotherCopy=upload.anotherCopy===true;
@@ -1857,7 +1869,7 @@ function privateGallery(container,mark,files,details=[],inPreview=false,galleryP
      if(!alive())return finish(null);
      // Never offer a partial file as the original, even on a successful response.
      if(error||!data?.size||(item.bytes!=null&&data.size!==Number(item.bytes)))throw Error();
-     entry.url=URL.createObjectURL(data);finish(entry.url);
+     entry.url=URL.createObjectURL(data);if(item.kind==='photo')entry.photo=data;finish(entry.url);
     }catch{cache.delete(item.path);finish(null);}
     finally{active--;pump();}
    })();
@@ -1953,7 +1965,7 @@ function privateGallery(container,mark,files,details=[],inPreview=false,galleryP
   else Promise.resolve().then(load);
   return row;
  }
- return {dispose,card,fetchItem,alive,describe:info=>{details=info||[];for(const f of labels.values())f();}};
+ return {dispose,card,fetchItem,alive,cached:item=>alive()?cache.get(item.path)?.photo:null,describe:info=>{details=info||[];for(const f of labels.values())f();}};
 }
 
 // Owner-only links between keepsakes. Keep these controls independent of edits to the tree.
@@ -2151,16 +2163,105 @@ const quickStartSteps=['Name','Life Story','Photographs','Video','Voice Recordin
 function quickStartKey(id){return 'btd-quick-start-v1:'+id;}
 function quickStartPosition(id){try{const n=localStorage.getItem(quickStartKey(id));if(n==='complete')return 6;return /^[0-5]$/.test(n||'')?Number(n):0;}catch{return 0;}}
 function quickStartRemember(id,n){try{localStorage.setItem(quickStartKey(id),String(n));}catch{}}
-function quickStartLaunch(overview,id,current,select){
+function quickStartLaunch(overview,id,current,select,ownerGallery){
  if(!overview||!overview.isConnected)return;
  const box=el('section',null,{class:'btd-quick-welcome','aria-label':'Quick Start'});
  box.append(el('h2','Quick Start'),el('p','Start with one memory. We’ll guide you through the name, life story, photographs, video and voice recording. Save as you go, and return whenever you’re ready.'));
  const pos=quickStartPosition(id);
- const launch=button(pos>0&&pos<6?'Continue Quick Start':'Open Quick Start',()=>openOwnerQuickStart(id,current,select,overview),'btd-quick-launch');
+ const launch=button(pos>0&&pos<6?'Continue Quick Start':'Open Quick Start',()=>openOwnerQuickStart(id,current,select,overview,ownerGallery),'btd-quick-launch');
  box.append(launch,timelineGuide(()=>{if(valid(current)&&overview.isConnected)select('timeline');}));overview.prepend(box);
- if(quickStartNew.delete(id)){const go=()=>{if(valid(current)&&overview.isConnected)openOwnerQuickStart(id,current,select,overview);};setTimeout(go,0);}
+ if(quickStartNew.delete(id)){const go=()=>{if(valid(current)&&overview.isConnected)openOwnerQuickStart(id,current,select,overview,ownerGallery);};setTimeout(go,0);}
 }
-async function ownerUploadFile(id,f,expectedKind=null,onProgress=say,picker){
+// Advisory only. Compare short-lived previews in the current owner's browser.
+// The server still handles exact matches, permission checks, and interrupted uploads.
+async function photoSample(url){
+ const image=new Image();
+ try{
+  image.src=url;await image.decode();
+  const w=image.naturalWidth,h=image.naturalHeight;
+  if(Math.min(w,h)<48)return null;
+  const canvas=document.createElement('canvas');
+  canvas.width=canvas.height=96;
+  const ctx=canvas.getContext('2d',{willReadFrequently:true});
+  if(!ctx)return null;
+  ctx.imageSmoothingEnabled=true;ctx.imageSmoothingQuality='high';
+  ctx.drawImage(image,0,0,96,96);
+  const pixels=ctx.getImageData(0,0,96,96).data;
+  const rgb=new Float32Array(24*24*3);
+  for(let y=0;y<96;y++)for(let x=0;x<96;x++){
+   const src=4*(y*96+x),dest=3*((y>>2)*24+(x>>2));
+   if(pixels[src+3]<245)return null;
+   for(let c=0;c<3;c++)rgb[dest+c]+=pixels[src+c]/16;
+  }
+  return {ratio:w/h,rgb};
+ }catch{return null;}
+ finally{image.removeAttribute('src');}
+}
+function samePhotoScene(a,b){
+ if(!a||!b||Math.abs(Math.log(a.ratio/b.ratio))>.012)return false;
+ let sum=0,squares=0,total=0,error=0,other=0,otherSquares=0,products=0;
+ const n=a.rgb.length/3;
+ for(let i=0;i<a.rgb.length;i+=3){
+  const x=(a.rgb[i]+2*a.rgb[i+1]+a.rgb[i+2])/4;
+  const y=(b.rgb[i]+2*b.rgb[i+1]+b.rgb[i+2])/4;
+  sum+=x;squares+=x*x;other+=y;otherSquares+=y*y;products+=x*y;
+  for(let c=0;c<3;c++){
+   const diff=a.rgb[i+c]-b.rgb[i+c];
+   total+=Math.abs(diff);error+=diff*diff;
+  }
+ }
+ // Require detail, nearly identical patterns and very little color difference.
+ const v1=squares-sum*sum/n,v2=otherSquares-other*other/n;
+ return Math.min(v1,v2)>64*n && (products-sum*other/n)>.99*Math.sqrt(v1*v2)
+  && total<4*n*3 && error<49*n*3;
+}
+async function similarOwnerPhoto(id,file,files,gallery,active,notify){
+ if(!gallery?.alive()||!Array.isArray(files)||!file.size||!active())return null;
+ const photos=files.filter(m=>m.kind==='photo'&&m.id&&m.path===id+'/'+m.id&&Number(m.bytes)>0);
+ if(!photos.length)return null;
+ const rank=m=>Number(m.bytes)===file.size?0:gallery.cached(m)?1:2;
+ photos.sort((a,b)=>rank(a)-rank(b)||Math.abs(a.bytes-file.size)-Math.abs(b.bytes-file.size));
+ // Avoid scanning an entire large library or waiting on slow downloads.
+ const deadline=performance.now()+6000;
+ let allowance=12*1048576,remaining=48;
+ const local=URL.createObjectURL(file);
+ const timely=async work=>{
+  let timer;
+  try{return await Promise.race([work,new Promise(resolve=>{timer=setTimeout(()=>resolve(null),Math.max(0,deadline-performance.now()));})]);}
+  finally{clearTimeout(timer);}
+ };
+ try{
+  notify('Checking for a similar photo…');
+  const sample=await timely(photoSample(local));if(!sample)return null;
+  for(const m of photos){
+   if(!active()||!gallery.alive()||performance.now()>=deadline||remaining<=0)break;
+   const bytes=Number(m.bytes);
+   if(!gallery.cached(m)){
+    if(bytes>allowance)continue;
+    allowance-=bytes;
+   }
+   remaining--;
+   const url=await timely(gallery.fetchItem(m));
+   if(!url||!active()||!gallery.alive())continue;
+   const prior=await timely(photoSample(url));
+   if(!samePhotoScene(sample,prior))continue;
+   if(file.size===bytes){
+    // Same name/size already has a dedicated server prompt. Prioritize exact matches.
+    if((file.name||'').trim().toLowerCase()===(m.label||'').trim().toLowerCase())return null;
+    const saved=gallery.cached(m);
+    if(!saved||bytes>12*1048576)return null;
+    const pair=await timely(Promise.all([file.arrayBuffer(),saved.arrayBuffer()]));
+    if(!pair)return null;
+    const [a,b]=pair.map(data=>new Uint8Array(data));
+    if(a.length===b.length&&a.every((v,i)=>v===b[i]))return null;
+   }
+   return {id:m.id,url};
+  }
+ }catch{/* The server can still check file contents if this browser cannot compare images. */}
+ finally{URL.revokeObjectURL(local);}
+ return null;
+}
+async function ownerUploadFile(id,f,expectedKind=null,onProgress=say,picker,files,ownerGallery){
  if(!f||f.size<1||f.size>50*1048576)throw Error('Choose one file up to 50 MB.');
  let mime=(f.type||'').toLowerCase().split(';')[0].trim();
  const extensions={jpg:'image/jpeg',jpeg:'image/jpeg',png:'image/png',gif:'image/gif',webp:'image/webp',heic:'image/heic',heif:'image/heif',mov:'video/quicktime',mp4:'video/mp4',webm:'video/webm',m4a:'audio/mp4',wav:'audio/wav',mp3:'audio/mpeg',aac:'audio/aac',ogg:'audio/ogg'};
@@ -2168,9 +2269,25 @@ async function ownerUploadFile(id,f,expectedKind=null,onProgress=say,picker){
  if(!mime||mime==='application/octet-stream')mime=extensions[(f.name||'').split('.').pop().toLowerCase()]||'';
  const kind=mime.startsWith('image/')?'photo':mime.startsWith('video/')?'video':mime.startsWith('audio/')?'audio':null;
  if(!kind||expectedKind&&kind!==expectedKind)throw Error('Choose a supported '+(expectedKind==='photo'?'photo':expectedKind==='audio'?'audio recording':expectedKind==='video'?'video':'photo, video or audio file')+'.');
- const {data,error}=await client.auth.getSession();if(error||!data.session)throw Error('Sign in again.');
+ const mark=epoch;
+ const active=()=>valid(mark)&&picker?.isConnected&&(!ownerGallery||ownerGallery.alive());
+ let checkedUser,approved=false;
+ if(kind==='photo'&&ownerGallery&&files?.length&&!unconfirmedMedia.has(f)){
+  const auth=await client.auth.getSession();
+  if(auth.error||!auth.data?.session||!active())throw Error('Sign in again.');
+  checkedUser=auth.data.session.user?.id;
+  const match=await similarOwnerPhoto(id,f,files,ownerGallery,active,onProgress);
+  if(!active())throw Error('The memorial changed. Choose the photo again.');
+  if(match){
+   approved=await showExistingMedia(id,match.id,mark,picker,{possible:true,notify:onProgress,kind,visual:{saved:match.url,file:f}});
+   if(!approved||!active())throw Error('No new copy was added.');
+  }
+ }
+ const {data,error}=await client.auth.getSession();
+ if(error||!data.session||!active()||(checkedUser&&data.session.user?.id!==checkedUser))throw Error('Sign in again.');
  onProgress('Uploading… keep this screen open.');
- return sendSelectedFile('private-gift-media',{method:'POST',headers:{authorization:'Bearer '+data.session.access_token,apikey:KEY,'content-type':mime,'x-memorial-id':id,'x-media-kind':kind,'x-file-label':encodeURIComponent((f.name||'Memory').slice(0,150))},body:f},'Photos & Media on the refreshed dashboard',picker,onProgress);
+ const result=await sendSelectedFile('private-gift-media',{method:'POST',headers:{authorization:'Bearer '+data.session.access_token,apikey:KEY,'content-type':mime,'x-memorial-id':id,'x-media-kind':kind,'x-file-label':encodeURIComponent((f.name||'Memory').slice(0,150))},body:f},'Photos & Media on the refreshed dashboard',picker,onProgress);
+ return approved&&!result.duplicate?{...result,anotherCopy:true}:result;
 }
 // The clipboard is built only from these two choices. No memorial or account data.
 function legacyInterviewPrompt(kind,complete){
@@ -2256,7 +2373,7 @@ function legacyInterviewGuide(kind,back,wasSaved){
  return guide;
 }
 
-async function openOwnerQuickStart(id,current,select,overview){
+async function openOwnerQuickStart(id,current,select,overview,ownerGallery){
  if(!valid(current)||!overview.isConnected||overview.querySelector('.btd-quick-dialog'))return;
  if(busy)return;
  const dialog=el('dialog',null,{class:'btd-quick-dialog','aria-labelledby':'btd-quick-title'});
@@ -2430,7 +2547,7 @@ async function openOwnerQuickStart(id,current,select,overview){
     if(!pending){status('Choose a file or skip this step.',true);return;}
     pick.disabled=true;
     let result;
-    try{result=await ownerUploadFile(id,pending,kind,status,pick);}
+    try{result=await ownerUploadFile(id,pending,kind,status,pick,saved.media,ownerGallery);}
     finally{pick.disabled=false;}
     if(result.duplicate===true){
      resetPreview();showExistingMedia(id,result.id,current,pick,{notify:status});

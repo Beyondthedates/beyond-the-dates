@@ -230,13 +230,16 @@ dialog.btd-photo-viewer img{display:block;width:100%;height:65vh;height:65dvh;ma
 .btd-links-feedback{color:#f4d699;scroll-margin-top:70px}.btd-links-feedback:empty{display:none}
 dialog.btd-duplicate{width:min(92vw,440px);max-height:88vh;max-height:88dvh;padding:clamp(18px,5vw,26px);border:2px solid #bfa169;border-radius:16px;background:var(--paper);color:var(--ink);overflow:auto;overscroll-behavior:contain;box-shadow:0 15px 60px #0009}
 .btd-duplicate::backdrop{background:#0a0908d9}
-.btd-duplicate h2{font-size:clamp(25px,6vw,31px);color:#4d3a17}
+.btd-duplicate h2{font-size:clamp(25px,6vw,31px);color:#f3d398}
+.btd-photo-comparison{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:14px 0 18px}
+.btd-photo-comparison figure{margin:0;text-align:center;font-size:14px;font-weight:650;line-height:1.4;overflow-wrap:anywhere}
+.btd-photo-comparison img{display:block;width:100%;height:clamp(84px,18vh,148px);object-fit:contain;background:#221f1a;border-radius:8px;margin-bottom:5px}
 .btd-duplicate-actions{display:flex;flex-wrap:wrap;gap:10px}
 .btd-duplicate-actions button{flex:1 1 auto}
 .btd-possible .btd-duplicate-actions button:last-child{flex-basis:100%}
-.btd-possible .btd-duplicate-actions button:first-child:not(:last-child):not([autofocus]){background:transparent;color:#795421;border-color:#b79d74}
+.btd-possible .btd-duplicate-actions button:first-child:not(:last-child):not([autofocus]){background:transparent;color:#f2d69e;border-color:#b79d74}
 .btd-duplicate [role=status]:not(:empty){margin-top:14px}
-.btd-duplicate .btd-file-card{color:var(--paper)}
+.btd-duplicate .btd-file-card{color:var(--ink)}
 .btd-duplicate .btd-file-card button.secondary{color:#f5d798}
 .btd-duplicate .btd-file-card:only-child .btd-photo-open img,.btd-duplicate .btd-file-frame video{max-height:41vh;max-height:41dvh}
 /* Optional writing help stays within the Life Story step. */
@@ -290,4 +293,4 @@ dialog.btd-duplicate{width:min(92vw,440px);max-height:88vh;max-height:88dvh;padd
 <script defer src="./living-oak.js?v=20270101.24"></script>
 </head>
 <body><header><a class="brand" href="./qa-activate.html">Beyond the Dates</a><div id="account"></div></header><main><div class="hero"><h1>TEST — Your Gift of Remembrance</h1><p>TEST ENVIRONMENT — Do not use real customer information or payment.</p></div><p id="status" role="status" aria-live="polite"></p><div id="app"><section class="panel"><h2>Checking gift availability…</h2></section></div></main><footer>Crafted to endure. Designed to remember. · <a href="mailto:support@beyondthedates.life">Support</a></footer>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0"></script><script src="qa-owner.js?v=20270101.68"></script></body></html>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0"></script><script src="qa-owner.js?v=20270101.70"></script></body></html>
