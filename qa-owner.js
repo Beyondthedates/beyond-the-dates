@@ -197,9 +197,11 @@ async function showMemorial(id){const mark=epoch;const life=await rpc('preservat
  const media=panel('Photos, videos and voice recordings','Upload individual files up to 50 MB. Keep backup copies of your originals.');
  const mf=formFor(media,'Upload file',async mark=>{
   const selected=file.files?.[0];file.disabled=true;
-  try{await ownerUploadFile(id,selected,null,say);}
+  let result;
+  try{result=await ownerUploadFile(id,selected,null,say);}
   finally{file.disabled=false;}
   file.value='';
+  if(result.duplicate===true)return showExistingMedia(id,result.id,mark,file);
   await refreshAfterContribution(mark,()=>showMemorial(id),'File uploaded and saved privately.');
  });
  const file=field(mf.form,'Choose file','file',{required:true,accept:'image/jpeg,image/png,image/webp,image/heic,image/heif,image/gif,video/mp4,video/quicktime,video/webm,audio/mpeg,audio/mp4,audio/wav,audio/aac,audio/ogg,audio/webm,.heic,.heif,.mov,.m4a'});mf.submit();
@@ -905,6 +907,48 @@ function renderCollabSubmissions(p,items,id,reviewer,refresh,current){
  for(const item of pending)p.append(rowFor(item));
  if(older.length){const details=el('details');details.append(el('summary','Submission history ('+older.length+')'));for(const item of older)details.append(rowFor(item));p.append(details);}
 }
+// A new selection matched existing content. Keep the current form and all edits.
+// The server returns only an ID. Look it up again before displaying private media.
+function showExistingMedia(id,mediaId,mark,picker,{submission=false,notify=say}={}){
+ if(!valid(mark)||!picker.isConnected)return;
+ const title=submission?'Already submitted':'Already in your memories';
+ const message=(submission?'You already submitted this file.':'This file has already been saved.')+' No additional storage was used.';
+ notify(title+'. '+message);
+ const box=el('dialog',null,{class:'btd-duplicate','aria-labelledby':'btd-duplicate-title','aria-describedby':'btd-duplicate-note'});
+ if(typeof box.showModal!=='function')return;
+ const heading=el('h2',title,{id:'btd-duplicate-title',tabindex:'-1',autofocus:''});
+ const actions=el('div',null,{class:'btd-duplicate-actions'}),content=el('div',null,{role:'status'});
+ const close=button('Close',()=>box.close(),submission?'':'secondary');
+ const active=()=>valid(mark)&&box.isConnected&&box.open&&picker.isConnected;
+ let gallery;
+ if(!submission){
+  const view=button('View saved copy',async()=>{
+   if(!active()||view.disabled)return;
+   view.disabled=true;content.textContent='Opening your saved copy…';
+   try{
+    const saved=await rpc('editor',{p_memorial:id});
+    if(!active())return;
+    const item=saved?.id===id&&saved.media?.find(m=>m.id===mediaId&&m.path&&(m.kind==='photo'||m.kind==='video'));
+    if(!item)throw Error();
+    gallery=privateGallery(box,mark,saved.media,saved.media_details||[],true,[item]);
+    content.replaceChildren(gallery.card(item));
+    view.remove();close.focus({preventScroll:true});
+   }catch{
+    if(!active())return;
+    content.textContent='Unable to open this copy. Try again or check Photos & Media.';
+    view.disabled=false;
+   }
+  });
+  actions.append(view);
+ }
+ actions.append(close);
+ box.append(heading,el('p',message,{id:'btd-duplicate-note'}),actions,content);
+ box.addEventListener('close',()=>{
+  gallery?.dispose();box.remove();
+  if(valid(mark)&&picker.isConnected)picker.focus({preventScroll:true});
+ },{once:true});
+ root.append(box);box.showModal();
+}
 // A POST may have committed even if its response never reached this screen.
 // Keep the selection for recovery. Only retry an uncertain POST after review.
 const unconfirmedMedia=new WeakSet();
@@ -960,8 +1004,10 @@ async function showCollaborator(id){
  const details=field(sf.form,'Details','textarea',{maxlength:10000,rows:4});sf.submit();
  const mf=formFor(add,'Submit photo, video or recording',async m=>{
   const selected=file.files?.[0];file.disabled=true;
-  try{await uploadFamilyFile(id,selected);}finally{file.disabled=false;}
+  let result;
+  try{result=await uploadFamilyFile(id,selected);}finally{file.disabled=false;}
   file.value='';
+  if(result.duplicate===true)return showExistingMedia(id,result.id,m,file,{submission:true});
   await refreshAfterContribution(m,()=>showCollaborator(id),'File submitted for private review.');});
  const file=field(mf.form,'Choose file (up to 50 MB)','file',{required:true,accept:'image/*,video/*,audio/*,.m4a,.heic,.heif,.mov'});
  mf.form.append(el('small','Choose a JPG or JPEG if you want the owner to be able to publish a photo. Other supported photo formats remain private.',{class:'muted'}));
@@ -1017,10 +1063,10 @@ function savedEntryDetails(p,d,id,kind,publication){
      const upload=await ownerUploadFile(id,choice.file,'photo',message=>{if(current())portraitNote.textContent=message;});
      if(!current())return;
      if(upload?.saved!==true||typeof upload.id!=='string'||!upload.id.trim())throw Error('Upload could not be confirmed. Check Photos & Media before trying again.');
-     choice.uploaded=upload.id;
+     choice.uploaded=upload.id;choice.reused=upload.duplicate===true;
     }
     args.p_photo=choice.uploaded;
-    portraitNote.textContent='Photo saved privately. Attaching portrait…';
+    portraitNote.textContent=choice.reused?'Using your saved photograph. Attaching portrait…':'Photo saved privately. Attaching portrait…';
    }
    const result=await parityCall(family?'save_family_details':'save_entry_details',args);
    if(!current())return;
@@ -1033,7 +1079,7 @@ function savedEntryDetails(p,d,id,kind,publication){
    for(const [n,disabled] of fields)n.disabled=disabled;
   }
   await showMemorial(id);
-  if(valid(stamp))say(family?'Family details saved privately. Review and publish the family tree when you’re ready.':'Advanced details saved privately. Republish selected content when ready.');
+  if(valid(stamp))say((choice?.reused?'Used your saved photograph. No additional storage was used. ':'')+(family?'Family details saved privately. Review and publish the family tree when you’re ready.':'Advanced details saved privately. Republish selected content when ready.'));
  });
  let birth,death,life,bio,year,precision,photo,portraitConsent,loadPortrait;
  let missing=false,portraitGallery,pending=null,portraitNote;
@@ -2206,8 +2252,13 @@ async function openOwnerQuickStart(id,current,select,overview){
     if(recording||acquiring){status('Stop the recording first.',true);return;}
     if(!pending){status('Choose a file or skip this step.',true);return;}
     pick.disabled=true;
-    try{await ownerUploadFile(id,pending,kind,status);}
+    let result;
+    try{result=await ownerUploadFile(id,pending,kind,status);}
     finally{pick.disabled=false;}
+    if(result.duplicate===true){
+     resetPreview();showExistingMedia(id,result.id,current,pick,{notify:status});
+     return false;
+    }
     persisted=true;resetPreview();
     try{saved=await read();}
     catch{
@@ -2221,7 +2272,7 @@ async function openOwnerQuickStart(id,current,select,overview){
     status('Saved privately. You can add another or continue.');if(next)advance(step+1);
    };
    actions.append(stepButton('Save '+label,()=>task(()=>saveFile(false))),stepButton('Continue',()=>{if(recording||acquiring){status('Stop the recording first.',true);return;}if(pending){if(!confirm('Save this file and continue?'))return;task(()=>saveFile(true));}else advance(step+1);},'secondary'),stepButton('Skip for now',()=>{if(dirty()&&!confirm('Discard the unsaved file and continue?'))return;advance(step+1);},'secondary'));
-   foot.append(stepButton('Save & exit',()=>{if(recording||acquiring){status('Stop the recording first.',true);return;}if(!pending){close(false,true);return;}task(async()=>{await saveFile(false);working=false;await close(false,true);});},'secondary'));
+   foot.append(stepButton('Save & exit',()=>{if(recording||acquiring){status('Stop the recording first.',true);return;}if(!pending){close(false,true);return;}task(async()=>{if(await saveFile(false)===false)return;working=false;await close(false,true);});},'secondary'));
   }else{
    add(el('p','Your memories are saved. You can edit or add to them at any time. Finishing Quick Start does not publish anything.'));
    const values=[saved.full_name,lifeDates(saved),saved.biography?(saved.biography.length>200?saved.biography.slice(0,200)+'…':saved.biography):'Not added yet'];
