@@ -1185,12 +1185,13 @@ function displayFamilySuggestions(p,d,id,mark,subject){
  }
  p.append(area);
 }
-function advancedFamilyLinks(p,d,id,mark,subject,gallery){
+function advancedFamilyLinks(p,d,id,mark,subject,gallery,saved={full_name:subject}){
  const people=(d.entries||[]).filter(e=>e.kind==='family'),names=new Map(people.map(e=>[e.id,e.title]));
  if(people.length<2){p.append(el('p','Add at least two family members to connect them.'));return;}
  const options=people.map(e=>[e.id,e.title]);const relations=[['parent','Parent of'],['child','Child of'],['spouse','Spouse of'],['partner','Partner of'],['sibling','Sibling of'],['grandparent','Grandparent of'],['grandchild','Grandchild of'],
   ['great-grandparent','Great-grandparent of'],['great-grandchild','Great-grandchild of'],
   ['great-great-grandparent','Great-great-grandparent of'],['great-great-grandchild','Great-great-grandchild of'],['other','Related to']];
+ p.append(el('p','Choose the parent first, then “Parent of”, then their child. To share the connection, check “Include connection” before saving. Under “Manage who appears publicly”, select both people and everyone else you want visible. Choose “Publish selected family entries”.',{class:'btd-help-note'}));
  displayFamilySuggestions(p,d,id,mark,subject);
  let linkId=null;
  const {form,submit}=formFor(p,'Save family connection',async stamp=>{
@@ -1206,8 +1207,13 @@ function advancedFamilyLinks(p,d,id,mark,subject,gallery){
  for(const l of d.family_links||[]){const row=el('div',null,{class:'btd-family-connection row'});row.append(el('strong',names.get(l.member_id)||'Family member'),el('span',labelFor(l.relationship),{class:'btd-family-edge'}),el('strong',names.get(l.related_id)||'Family member'));if(l.note)row.append(el('p',l.note));row.append(button('Edit connection',()=>{linkId=l.id;person.value=l.member_id;related.value=l.related_id;relation.value=l.relationship;note.value=l.note||'';share.checked=l.share_link;form.scrollIntoView({block:'start',behavior:'smooth'});},'secondary'),button('Remove connection',()=>run(async stamp=>{if(!confirm('Remove this relationship? Family member records remain saved.'))return;await parityCall('remove_link',{p_mid:id,p_id:l.id});if(valid(stamp)){await showMemorial(id);say('Connection removed privately. Republish to update the public tree.');}}),'secondary'));list.append(row);}
  if(!(d.family_links||[]).length)list.append(el('p','No connections yet. Your saved family members are still here.'));
  const dialog=el('dialog',null,{class:'btd-tree-dialog','aria-label':'Family relationship viewer'});p.append(dialog);
- dialog.append(el('h2','Family tree connections'),el('p','Private preview'));
- const display=el('div',null,{class:'btd-connected-tree'});dialog.append(display);
+ dialog.append(el('h2','Family tree connections'),button('Close',()=>dialog.close(),'secondary'));
+ const tree=draftFamilyTree(dialog,d,saved,people);
+ for(const person of people){
+  const row=el('div',null,{class:'row'});
+  row.append(el('strong',person.title),el('p',person.details||''));tree.panel.append(row);
+ }
+ const display=el('div',null,{class:'btd-connected-tree'});tree.panel.append(display);
  const faces=new Map(),media=new Map((d.media||[]).filter(f=>f.kind==='photo'&&f.type==='image/jpeg').map(f=>[f.id,f]));
  const portraits=new Map((d.entry_details||[]).map(e=>[e.entry_id,media.get(e.photo_id)]));
  function node(key){
@@ -1221,9 +1227,11 @@ function advancedFamilyLinks(p,d,id,mark,subject,gallery){
   display.append(r);
  }
  if(!display.children.length)display.append(el('p','Save a family connection to see it here.'));
- dialog.append(button('Close',()=>dialog.close(),'secondary'));
+ dialog.append(button('Close family tree',()=>dialog.close(),'secondary'));
  p.append(button('View family connections full screen',async()=>{
+  if(!valid(mark)||!dialog.isConnected||dialog.open)return;
   if(typeof dialog.showModal==='function')dialog.showModal();else dialog.open=true;
+  tree.mount();dialog.scrollTop=0;
   if(!gallery)return;
   for(const [photo,nodes] of faces){
    const active=()=>valid(mark)&&dialog.isConnected&&dialog.open&&gallery.alive();
@@ -1366,9 +1374,12 @@ function previewPrivateMemorial(overview,d,saved,current,pub={},extras={},activi
     more.setAttribute('aria-expanded','false');section.append(more);
    }
   }
+  let familyTree;
   function entrySection(kind,text){
    const list=entries.filter(e=>e.kind===kind);if(!list.length)return;
    const section=panelFor(text,kind);
+   if(kind==='family')familyTree=draftFamilyTree(section,d,saved,list);
+   const target=kind==='family'?familyTree.panel:section;
    for(const e of list){
     const extra=(d.entry_details||[]).find(x=>x.entry_id===e.id)||{};
     const row=el('article',null,{class:'btd-draft-entry'});
@@ -1377,7 +1388,7 @@ function previewPrivateMemorial(overview,d,saved,current,pub={},extras={},activi
     if(e.details)row.append(el('p',e.details));
     if(kind==='family'&&extra.biography)row.append(el('p',extra.biography));
     const photo=files.find(m=>m.kind==='photo'&&m.id&&m.id===extra.photo_id);if(photo)row.append(gallery.card(photo));
-    section.append(row);
+    target.append(row);
    }
   }
   entrySection('timeline','Life Timeline');
@@ -1417,6 +1428,7 @@ function previewPrivateMemorial(overview,d,saved,current,pub={},extras={},activi
   dlg.addEventListener('close',dispose,{once:true});window.addEventListener('pagehide',dispose);
   root.append(dlg);observer.observe(root,{childList:true,subtree:true});
   dlg.showModal();title.focus({preventScroll:true});dlg.scrollTop=0;
+  familyTree?.mount();
   requestAnimationFrame(()=>{if(gallery.alive()&&document.activeElement===title)dlg.scrollTop=0;});
   if(background)gallery.fetchItem(background).then(url=>{
    if(url&&gallery.alive())cover.style.backgroundImage='linear-gradient(0deg,#120f0ced,#120f0c44),url("'+url+'")';
@@ -1433,6 +1445,24 @@ function previewPrivateMemorial(overview,d,saved,current,pub={},extras={},activi
    frame.append(photo);photo.src=url;
   });
  }
+}
+// Use the owner's authorized text entries only. Photos stay in their existing private cards.
+function draftFamilyTree(section,d,saved,entries){
+ const panel=el('div');
+ section.append(el('p','Private draft · All saved family members and connections appear here, including unpublished ones.',{class:'btd-help-note'}),panel);
+ let mounted=false;
+ return {panel,mount(){
+  if(mounted||!window.BTDLivingOak?.mount)return;
+  const people=entries.map(e=>({id:e.id,name:e.title,relationship:e.details||''}));
+  const ids=new Set(people.map(person=>person.id));
+  const links=(d.family_links||[]).filter(l=>l&&ids.has(l.member_id)&&ids.has(l.related_id)&&l.member_id!==l.related_id)
+   .map(({member_id,related_id,relationship,note})=>({member_id,related_id,relationship,note}));
+  const subject={name:saved.full_name,birth_date:saved.birth_date,death_date:isLiving(saved.id)?null:saved.death_date};
+  const fallback=Array.from(panel.children);
+  try{mounted=!!window.BTDLivingOak.mount({panel,subject,people,links,privateDraft:true});}
+  catch{/* Keep the original names, portraits and saved connections available. */}
+  if(!mounted){panel.replaceChildren(...fallback);for(const row of fallback)row.hidden=false;}
+ }};
 }
 function keepsakeDate(raw){
  const date=typedDateISO(raw);
@@ -1733,7 +1763,7 @@ async function loadParityEnhancements(id,sections,overview,current,activity,sele
  const detailsPanel=parityPanel(familySection,'Family member details','Choose a person to add a portrait or edit their details.');
  const gallery=savedEntryDetails(detailsPanel,selectors,id,'family',pubR.data);
  const connections=parityPanel(familySection,'Connected Family Tree','Start with one known relationship to '+(saved.full_name||'the person this keepsake honors')+'. Connect each generation using Parent of or Child of. Choose later for people whose relationship you want help with.');
- advancedFamilyLinks(connections,d,id,current,saved.full_name,gallery);
+ advancedFamilyLinks(connections,d,id,current,saved.full_name,gallery,saved);
  const help=familySection.querySelector('.btd-help-note');
  if(help&&gallery){
   const shortcuts=el('div',null,{class:'btd-family-portrait-actions'});

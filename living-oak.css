@@ -1,0 +1,144 @@
+
+.btd-oak .oak-body{
+ --oak-img:url('./living-oak.webp');
+ --oak-gold:linear-gradient(148deg,#ac6922 3%,#fff1b9 18%,#f5bb55 40%,#ad6926 62%,#ffdb8b 83%,#c78e42);
+ --oak-metal:linear-gradient(165deg,#281808,#0f0904 59%,#211308);
+ --oak-shade:radial-gradient(ellipse at 43% 7%,#392411,#100b07 71%);
+ position:relative;margin:0 auto;overflow:hidden;isolation:isolate;max-width:736px;
+ color:#fff0d1;background:#060402;border:1px solid #93622f;border-radius:19px;text-align:center;
+ font:16px/1.2 Georgia,'Times New Roman',serif;
+}
+.btd-oak *{box-sizing:border-box}
+.btd-oak [hidden]{display:none!important}
+.btd-oak button{margin:0;padding:0;border:0;border-radius:0;background:none;box-shadow:none;font:inherit;letter-spacing:normal;text-transform:none;color:inherit;min-height:44px;text-align:center;touch-action:manipulation;cursor:pointer}
+.btd-oak button:focus-visible{outline-offset:2px}
+.btd-oak .oak-header{padding:19px 0 0;position:relative;z-index:2}
+.btd-oak .oak-mark{font:400 12px/1.25 Georgia,serif;color:#efbb64;letter-spacing:3.8px;padding-left:4px}
+.btd-oak .oak-header .oak-title{font:400 40px/1.1 Georgia,serif;color:#ffedc3;letter-spacing:-.7px;margin:2px 0 9px}
+.btd-oak .oak-actions{display:inline-flex;align-items:center;justify-content:center;padding:3px;gap:2px;border:1px solid #92662f;border-radius:32px;background:#130e09;box-shadow:0 4px 18px #0b0503a6}
+.btd-oak .oak-actions button,.btd-oak .oak-details button,.btd-oak .oak-foot button{padding:6px 15px;border-radius:30px;font:600 14px/1.2 Arial,sans-serif;color:#ffdfa3}
+.btd-oak .oak-actions button[aria-pressed=true],.btd-oak .oak-focus,.btd-oak .oak-foot button{color:#211306;background:linear-gradient(170deg,#fff1c8,#fad484 48%,#dba043);box-shadow:0 1px 5px #080401}
+.btd-oak .oak-scene{position:relative;isolation:isolate;--canopy:425px;--roots:117px}
+.btd-oak .oak-crown,.btd-oak .oak-bark,.btd-oak .oak-roots{position:absolute;left:0;width:100%;pointer-events:none;z-index:-3;background-repeat:no-repeat}
+.btd-oak .oak-crown{top:-55px;height:calc(var(--canopy) + 55px);background-image:linear-gradient(#060402,transparent 19%,#140a0018 55%,#0d060081),var(--oak-img);background-position:top;background-size:100% 100%,100% 164%}
+.btd-oak .oak-bark{top:var(--canopy);bottom:var(--roots);background-image:linear-gradient(#0d060081,#0b050079 60%,#0d07004a),var(--oak-img);background-size:100% 100%,100% 410%;background-position:center 80.6%}
+.btd-oak .oak-roots{bottom:0;height:var(--roots);background-image:linear-gradient(#0d07004a,transparent 66%,#060402),var(--oak-img);background-size:100% 100%,100% 690%;background-position:bottom}
+.btd-oak .oak-edges{position:absolute;top:0;left:0;width:100%;height:100%;overflow:visible;pointer-events:none;fill:none;stroke-linecap:round;stroke-linejoin:round;z-index:-1}
+.btd-oak .oak-member{display:flex;position:relative;align-items:center;justify-content:flex-start;flex-direction:column;border-radius:14px;min-width:44px;font:400 17px/1.08 Georgia,serif;color:#fff1d3}
+.btd-oak .oak-disc{flex-shrink:0;width:var(--diam);height:var(--diam);display:flex;justify-content:center;align-items:center;background:var(--oak-shade) padding-box,var(--oak-gold) border-box;
+ border:2px solid transparent;border-radius:50%;font-size:calc(var(--diam) * .49);color:#ffe3a2;box-shadow:0 0 0 1px #2b1505,0 2px 7px #10070099,inset 0 0 0 2px #170d02,inset 0 0 0 3px #906530;position:relative;z-index:1}
+.btd-oak .oak-tag{display:block;max-width:100%;min-width:78%;padding:4px 8px 5px;margin-top:-2px;background:var(--oak-metal) padding-box,var(--oak-gold) border-box;border-radius:19px;border:1px solid transparent;box-shadow:0 2px 6px #120a00aa}
+.btd-oak .oak-label{display:block;line-height:1.09}
+.btd-oak .oak-kind{display:block;color:#ffd27d;font-size:14px;font-style:italic;line-height:1.15;margin-top:1px}
+.btd-oak .oak-parent{font-size:20px}
+.btd-oak .oak-subject .oak-disc{font-size:calc(var(--diam) * .39);letter-spacing:-2px;text-shadow:0 2px 5px #040100;
+ background:radial-gradient(ellipse at 36% 5%,#6b4421,#211304 56%,#120905 80%) padding-box,var(--oak-gold) border-box;
+ box-shadow:0 0 0 2px #2b1607,0 0 0 3px #f4ce77,0 0 0 4px #261400,0 2px 15px #100700e0,inset 0 0 0 3px #170d02,inset 0 0 0 4px #dbb25a}
+.btd-oak .oak-subject .oak-tag{color:#fff2d5;background:radial-gradient(ellipse,#100600a6,transparent 70%);font-size:30px;letter-spacing:-.6px;border:0;padding:7px 0 0;box-shadow:none;text-shadow:0 2px 3px #080300,0 0 8px #080300,0 0 14px #080300}
+.btd-oak .oak-subject .oak-label{line-height:1.01}
+.btd-oak .oak-subject .oak-kind{font-size:15px;letter-spacing:1px;font-style:normal;margin-top:5px;color:#ffdd95}
+.btd-oak .oak-daughter .oak-tag{padding:4px 6px 5px}
+.btd-oak .oak-grandchild,.btd-oak .oak-greatgrand{font-size:15px}
+.btd-oak .oak-grandchild .oak-tag,.btd-oak .oak-greatgrand .oak-tag{padding:4px 5px;background:linear-gradient(145deg,#1b1107,#090604);border:1px solid #936736;min-width:0;margin-top:2px;border-radius:14px}
+.btd-oak .oak-greatgrand .oak-disc{border-color:#efbf68;background:linear-gradient(145deg,#754916,#2a1606 70%);color:#fff5d0}
+.btd-oak .oak-body.compact .oak-grandchild,.btd-oak .oak-body.compact .oak-greatgrand{font-size:14px}
+.btd-oak .oak-body.compact .oak-grandchild .oak-tag,.btd-oak .oak-body.compact .oak-greatgrand .oak-tag{padding:3px 4px}
+.btd-oak .oak-body.tight .oak-grandchild,.btd-oak .oak-body.tight .oak-greatgrand{font-size:13px}
+.btd-oak .oak-body.tight .oak-grandchild .oak-tag,.btd-oak .oak-body.tight .oak-greatgrand .oak-tag{padding:3px 2px}
+.btd-oak .oak-body.compact .oak-daughter .oak-tag{padding:3px 4px 4px}
+.btd-oak .oak-body.compact .oak-subject .oak-tag{font-size:25px}
+.btd-oak .oak-body.compact .oak-peer,.btd-oak .oak-body.compact .oak-daughter{font-size:16px}
+.btd-oak .oak-body.tight .oak-peer,.btd-oak .oak-body.tight .oak-daughter{font-size:15px}
+.btd-oak .oak-body.tight .oak-member .oak-kind{font-size:13px}
+.btd-oak .oak-body.tight .oak-subject .oak-tag{font-size:22px}
+.btd-oak .oak-body.compact .oak-parent{font-size:18px}
+.btd-oak .oak-body.compact .oak-peer .oak-tag{padding:4px 5px 5px}
+.btd-oak .oak-body.compact .oak-actions button{padding:6px 11px;font-size:13px}
+.btd-oak .oak-body.tight .oak-actions button{padding:6px 8px;font-size:12px}
+.btd-oak .oak-person-active .oak-disc,.btd-oak .oak-member:hover .oak-disc{
+ background:linear-gradient(150deg,#fff1bb,#da9d42);color:#180b00;box-shadow:0 0 0 1px #fcdb86,0 0 14px #ffb844;letter-spacing:0;text-shadow:none}
+.btd-oak .oak-details{position:absolute;z-index:4;transform:translateX(-50%);width:94%;max-width:370px;border-radius:18px;
+ background:linear-gradient(152deg,#301d0c,#090603 68%);padding:13px 15px;box-shadow:0 4px 22px #000c;border:1px solid #efbd6b;text-align:left}
+.btd-oak .oak-detail{display:flex;align-items:center;justify-content:space-between;gap:7px}
+.btd-oak .oak-full{display:block;color:#fff2cf;font:400 20px/1.15 Georgia,serif}
+.btd-oak .oak-role{display:block;font-size:15px;color:#facc78;font-style:italic;padding-top:3px}
+.btd-oak .oak-details-close{color:#f6d79a;font-weight:400;border:1px solid #a17838;padding:4px 12px}
+.btd-oak .oak-chain{font:14px/1.4 Arial,sans-serif;color:#eed5aa;margin-top:11px;border-top:1px solid #694726;padding:9px 0 2px}
+.btd-oak .oak-chain small{display:block;color:#ecb459;letter-spacing:1px;font-size:11px;margin-bottom:3px}
+.btd-oak .oak-focus{width:100%;margin-top:12px}
+.btd-oak .oak-foot{background:#060402;padding:5px 8px 18px}
+.btd-oak .oak-status{color:#f0cc86;font:italic 16px/1.2 Georgia,serif}
+.btd-oak .oak-return{margin:12px auto 0}
+#btd-family-tree.oak-mounted:not(.oak-browse-list){padding:0;border:0;box-shadow:none;background:transparent}
+#btd-family-tree.oak-mounted>[hidden],.oak-mounted>[hidden]{display:none!important}
+.oak-mounted .btd-oak{display:block;width:100%;margin:auto;min-width:0;overflow-wrap:anywhere;text-shadow:none}
+.oak-mounted .btd-oak button{width:auto;max-width:100%;min-width:0;white-space:normal;text-decoration:none;font-family:inherit;overflow-wrap:anywhere}
+.oak-mounted .btd-oak button:focus-visible,.oak-mounted .btd-oak a:focus-visible{outline:2px solid #ffe2a0;outline-offset:1px}
+.oak-mounted .btd-oak .oak-member{--diam:44px;width:100%;padding:0;min-width:44px;min-height:44px;line-height:1.1}
+.oak-mounted .btd-oak .oak-parent{--diam:56px}
+.oak-mounted .btd-oak .oak-subject{--diam:108px}
+.oak-mounted .btd-oak .oak-peer,.oak-mounted .btd-oak .oak-grandchild,.oak-mounted .btd-oak .oak-greatgrand{--diam:42px}
+.btd-oak .oak-scene{--roots:126px;padding:0 0 var(--roots)}
+.btd-oak .compact .oak-scene{--roots:104px}
+.btd-oak .oak-upper{padding:29px 5px 0}
+.btd-oak .oak-center{display:grid;position:relative;grid-template-columns:27% 46% 27%;align-items:center;min-height:214px}
+.btd-oak .oak-side{display:grid;justify-items:center;align-content:space-evenly;grid-template-columns:100%;gap:14px}
+.btd-oak .oak-middle,.btd-oak .oak-slot,.btd-oak .oak-branch,.btd-oak .oak-side{min-width:0;max-width:100%;width:100%}
+.btd-oak .oak-slot{text-align:center;position:relative}
+.btd-oak .oak-branch{display:flex;flex-direction:column;align-items:center;gap:23px}
+.btd-oak .oak-branch.oak-up{flex-direction:column-reverse}
+.btd-oak .oak-grid,.btd-oak .oak-twigs{width:100%;display:grid;grid-template-columns:repeat(var(--cols),minmax(0,1fr));align-items:start;justify-items:center;gap:12px 4px}
+.btd-oak .oak-grid{padding:4px 6px 0}
+.btd-oak .oak-grid.oak-parents{padding:3px 3% 9px;align-items:end;justify-content:space-evenly;grid-template-columns:repeat(var(--cols),minmax(0,36%))}
+.btd-oak .oak-grid.oak-first{padding-top:20px}
+.btd-oak .oak-twigs:not(.oak-fan){grid-template-columns:100%;gap:18px;padding:0 8px}
+.btd-oak .oak-twigs:not(.oak-fan) .oak-twigs{padding:0 2px}
+.btd-oak .oak-twigs .oak-member .oak-tag{min-width:0;border-radius:13px;padding:3px 5px}
+.btd-oak .oak-twigs .oak-kind{font-size:13px}
+.btd-oak .compact .oak-twigs .oak-member{--diam:32px}
+.btd-oak .compact .oak-twigs .oak-kind{display:none}
+.btd-oak .compact .oak-twigs:not(.oak-fan){padding:0 5px}
+.btd-oak .compact .oak-twigs:not(.oak-fan) .oak-twigs{padding:0}
+.btd-oak .oak-rule{display:flex;align-items:center;justify-content:center;margin:12px auto 4px;min-height:44px}
+.btd-oak .oak-rule:before,.btd-oak .oak-rule:after{content:"";height:1px;background:linear-gradient(90deg,transparent,#bf883c);flex:1}
+.btd-oak .oak-rule:after{transform:rotate(180deg)}
+.btd-oak .oak-rule .oak-expander{border:1px solid #c68b2d;border-radius:32px;font:400 20px/1.1 Georgia,serif;letter-spacing:.3px;color:#ffe2a2;background:linear-gradient(#201308,#100903);padding:5px 15px}
+.btd-oak .compact .oak-rule .oak-expander{font-size:18px;padding:4px 12px}
+.btd-oak .tight .oak-rule .oak-expander{font-size:16px;padding:4px 9px}
+.btd-oak .compact .oak-center{min-height:201px}
+.btd-oak .compact .oak-member.oak-subject{--diam:96px}
+.btd-oak .tight .oak-member.oak-subject{--diam:82px}
+.btd-oak .compact .oak-member.oak-parent{--diam:48px}
+.btd-oak .compact .oak-member:not(.oak-subject):not(.oak-parent){--diam:38px}
+.btd-oak .compact .oak-twigs .oak-member:not(.oak-subject):not(.oak-parent){--diam:32px}
+.btd-oak .oak-disc{overflow:hidden}
+.btd-oak .oak-disc .oak-photo,.btd-oak .oak-disc img.oak-photo,.btd-oak .oak-disc .btd-portrait.oak-photo{position:absolute;inset:0;width:100%;height:100%;min-width:0;min-height:0;max-width:100%;max-height:100%;object-fit:cover;box-shadow:none;padding:0;border:none;border-radius:50%;margin:0;overflow:hidden}
+.btd-oak .oak-details{left:50%;overflow-y:auto;max-height:min(320px,65vh);overscroll-behavior:contain}
+.btd-oak .oak-details .oak-details-close{flex:none;border:1px solid #a17838;padding:4px 10px}
+.btd-oak .oak-details .oak-focus{width:100%;color:#23170c;margin-top:10px}
+.btd-oak .oak-status{padding:5px 0 8px}
+.btd-oak .oak-foot .oak-return,.btd-oak .oak-header .oak-reset{display:block;margin:6px auto;color:#ffdc9a;background:#1a1109;border:1px solid #a46c39;border-radius:26px;padding:6px 14px;font:14px Arial,sans-serif}
+.btd-oak .oak-header .oak-reset{margin:10px auto 0}
+.btd-oak .oak-slot .oak-visit{display:flex;align-items:center;justify-content:center;width:fit-content;max-width:100%;min-height:44px;margin:7px auto 0;font:600 14px/1.15 Arial,sans-serif;text-decoration:none;color:#271609;background:linear-gradient(160deg,#ffedbd,#e6b253);border-radius:14px;padding:6px 9px}
+.btd-oak .compact .oak-slot .oak-visit{font-size:12px;padding:4px}
+.oak-browse-list .btd-oak .oak-header{padding-bottom:18px}
+.btd-oak .oak-branch{gap:0}
+.btd-oak .oak-twigs{margin-top:31px}
+.btd-oak .oak-up>.oak-twigs{margin:0 0 31px}
+.btd-oak .oak-grid{position:relative}
+.btd-oak .oak-tier{position:absolute;left:50%;transform:translateX(-50%);z-index:1;background:linear-gradient(90deg,transparent,#100802f5 10%,#100802f5 90%,transparent);color:#ffdc95;font:italic 17px/1.25 Georgia,serif;white-space:nowrap;padding:4px 20px;text-shadow:0 1px 2px black;pointer-events:none}
+.btd-oak .compact .oak-twigs:not(.oak-headed)>.oak-branch>.oak-slot .oak-kind{display:block;font-size:12px;line-height:1.1;hyphens:auto}
+.btd-oak .oak-grid .oak-tag{min-width:min(78%,90px)}
+.btd-oak .oak-rule .oak-expander:after{content:"";display:inline-block;vertical-align:middle;width:.54em;margin-left:9px;height:.54em;background:linear-gradient(currentColor,currentColor) center/100% 1.5px no-repeat}
+.btd-oak .oak-rule .oak-expander[aria-expanded=false]:after{background:linear-gradient(currentColor,currentColor) center/100% 1.5px no-repeat,linear-gradient(currentColor,currentColor) center/1.5px 100% no-repeat}
+.btd-oak .oak-header .oak-actions button,.btd-oak .oak-details button,.btd-oak .oak-foot button{font-family:Arial,sans-serif}
+.btd-oak .oak-tag,.btd-oak .oak-full,.btd-oak .oak-chain,.btd-oak .oak-role{word-break:normal;overflow-wrap:anywhere}
+.btd-oak .oak-label,.btd-oak .oak-kind{white-space:normal;overflow-wrap:anywhere}
+.btd-oak .compact .oak-twigs:not(.oak-headed)>.oak-branch>.oak-slot .oak-kind{font-size:12px}
+.btd-oak .compact .oak-grid .oak-twigs .oak-member .oak-tag{padding-left:2px;padding-right:2px}
+.btd-oak .oak-member .oak-tag{overflow-wrap:anywhere}
+.btd-oak .oak-details .oak-detail{gap:8px}
+.btd-oak .oak-details .oak-detail>div{min-width:0}
+.btd-oak .oak-hint{font:italic 15px/1.35 Georgia,serif;color:#f4d39b;margin:8px auto 0;text-shadow:0 1px 4px #000}
+.oak-browse-list .btd-oak .oak-hint,.btd-oak .tight .oak-daughters .oak-daughter .oak-kind,.btd-oak .oak-body.tight .oak-grid .oak-twigs .oak-slot .oak-member .oak-kind{display:none}
+.btd-oak .tight .oak-side .oak-member .oak-tag{padding:4px 2px}

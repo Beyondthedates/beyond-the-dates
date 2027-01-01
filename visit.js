@@ -202,6 +202,7 @@
       async function visitorFamily(){
         const family=await tributeRpc('visitor_family',{p_device:device});
         if(!Array.isArray(family)||!family.length)return;
+        const oakCards=new Map();
         const panel=block('Family tree','btd-family-tree','Family Tree');
         const center=make('p',d.name,panel);center.style.cssText='border:1px solid #c5a66c;border-radius:8px;text-align:center;font-size:1.2rem;font-weight:bold;color:#f1ce86;padding:16px;';
         const groups=new Map([['Parents',[]],['Siblings',[]],['Spouse / partner',[]],['Children',[]],['Grandchildren',[]],['Great-grandchildren',[]],['Other family',[]]]);
@@ -210,8 +211,15 @@
           const group=/^(great[ -]?grand(child|son|daughter|children))$/.test(rel)?'Great-grandchildren':/^(grand(child|son|daughter|children))$/.test(rel)?'Grandchildren':/^(mother|father|parent|mom|dad)$/.test(rel)?'Parents':/^(brother|sister|sibling)$/.test(rel)?'Siblings':/^(wife|husband|spouse|partner)$/.test(rel)?'Spouse / partner':/^(son|daughter|child)$/.test(rel)?'Children':'Other family';
           groups.get(group).push(person);
         }
-        for(const [label,people] of groups){if(!people.length)continue;const group=make('section',null,panel);group.className='btd-family-group';make('h3',label,group);const grid=make('div',null,group);grid.className='btd-family-grid';for(const person of people){const card=make('article',null,grid);card.className='btd-family-person';if(validPhoto(person.photo_id)){const img=make('img',null,card);img.src=endpoint+'&photo='+encodeURIComponent(person.photo_id);img.alt='Family member portrait';img.loading='lazy';img.className='btd-family-portrait';}make('strong',person.name,card);if(person.relationship)make('p',person.relationship,card);const dates=[formatDate(person.birth_date),formatDate(person.death_date)].filter(Boolean).join(' – ');if(dates)make('p',dates,card);if(person.life_status&&person.life_status!=='unknown')make('p',person.life_status==='living'?'Living':'Deceased',card);if(person.biography)make('p',person.biography,card);}}
-        const byId=new Map(family.filter(x=>uuid.test(x.id||'')).map(x=>[x.id,x.name]));const links=(advanced.family_links||[]).filter(l=>byId.has(l.member_id)&&byId.has(l.related_id));if(links.length){make('h3','Family connections',panel);const graph=make('div',null,panel);graph.className='btd-public-connections';for(const l of links){const item=make('div',null,graph);item.className='btd-public-connection';make('strong',byId.get(l.member_id),item);make('span',l.relationship+' of',item);make('strong',byId.get(l.related_id),item);if(l.note)make('small',l.note,item);}}
+        for(const [label,people] of groups){if(!people.length)continue;const group=make('section',null,panel);group.className='btd-family-group';make('h3',label,group);const grid=make('div',null,group);grid.className='btd-family-grid';for(const person of people){const card=make('article',null,grid);card.className='btd-family-person';oakCards.set(person,card);if(validPhoto(person.photo_id)){const img=make('img',null,card);img.src=endpoint+'&photo='+encodeURIComponent(person.photo_id);img.alt='Family member portrait';img.loading='lazy';img.className='btd-family-portrait';}make('strong',person.name,card);if(person.relationship)make('p',person.relationship,card);const dates=[formatDate(person.birth_date),formatDate(person.death_date)].filter(Boolean).join(' – ');if(dates)make('p',dates,card);if(person.life_status&&person.life_status!=='unknown')make('p',person.life_status==='living'?'Living':'Deceased',card);if(person.biography)make('p',person.biography,card);}}
+        const byId=new Map();
+        for(const person of family)if(uuid.test(person.id||''))byId.set(person.id,byId.has(person.id)?null:person.name);
+        const links=(Array.isArray(advanced.family_links)?advanced.family_links:[]).filter(l=>l&&(l.share_link===undefined||l.share_link===true)&&l.member_id!==l.related_id&&byId.get(l.member_id)&&byId.get(l.related_id));
+        if(links.length){make('h3','Family connections',panel);const graph=make('div',null,panel);graph.className='btd-public-connections';for(const l of links){const item=make('div',null,graph);item.className='btd-public-connection';make('strong',byId.get(l.member_id),item);make('span',l.relationship+' of',item);make('strong',byId.get(l.related_id),item);if(l.note)make('small',l.note,item);}}
+        if(typeof window!=='undefined'&&window.BTDLivingOak){
+          window.BTDLivingOak.mount({panel,subject:d,people:family,links,portrait:cover.querySelector('.btd-portrait'),cards:family.map(person=>oakCards.get(person))});
+          if(location.hash==='#btd-family-tree'&&!window.scrollY)panel.scrollIntoView?.({block:'start'});
+        }
       }
       const extraEndpoint='https://fdzjsesufingwbvbvsxm.supabase.co/functions/v1/pilot-memorial-extras?device='+encodeURIComponent(device);
       fetch(extraEndpoint,{cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer'}).then(r=>{if(!r.ok)throw Error('Unavailable');return r.json();}).then(extra=>{

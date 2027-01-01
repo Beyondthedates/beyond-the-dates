@@ -624,7 +624,11 @@
           if(typeof link.note==='string'&&link.note.trim())make('small',link.note,item);
         }
 
-        if(panel)mountFamilyTree(panel,peopleForTree,pairs);
+        const oak=panel&&typeof window!=='undefined'&&window.BTDLivingOak&&window.BTDLivingOak.mount({
+          panel,subject:d,portrait:cover.querySelector('.btd-portrait'),people:peopleForTree.map(p=>p.person),
+          cards:peopleForTree.map(p=>p.card),links:pairs
+        });
+        if(panel&&!oak)mountFamilyTree(panel,peopleForTree,pairs);
         // Only the public response can authorize a link. Never infer from a name or
         // turn an absent family entry into a standalone link.
         const published=await connections;
@@ -681,6 +685,7 @@
             back.referrerPolicy='no-referrer';
           }
         }
+        if(oak)oak.refreshLinks();
       }
       const extraEndpoint='https://cdsheejmzxkegauaolib.supabase.co/functions/v1/pilot-memorial-extras?device='+encodeURIComponent(device);
       track(fetch(extraEndpoint,{cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer'}).then(r=>{if(!r.ok)throw Error('Unavailable');return r.json();}).then(extra=>{

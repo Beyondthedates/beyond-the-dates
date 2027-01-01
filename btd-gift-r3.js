@@ -629,9 +629,56 @@ function savedEntryDetails(p,d,id,kind){
  function sync(){const e=(d.entry_details||[]).find(x=>x.entry_id===select.value)||{};if(birth){birth.value=e.birth_date||'';death.value=e.death_date||'';life.value=e.life_status||'';bio.value=e.biography||'';}if(year){year.value=e.event_year||'';precision.value=e.date_precision||'exact';}photo.value=e.photo_id||'';include.checked=!!e.include_details;}
  select.addEventListener('change',sync);sync();submit();
 }
-function advancedFamilyLinks(p,d,id,mark){
+// Both owner dialogs use the already authorized draft. Public views have a separate data source.
+function privateFamilyPreview(dialog,d,saved,mark){
+ const people=(d.entries||saved.entries||[]).filter(e=>e.kind==='family').map(e=>({id:e.id,name:e.title,relationship:e.details||''}));
+ const names=new Map(people.map(e=>[e.id,e.name]));
+ const links=(d.family_links||[]).filter(l=>l&&names.has(l.member_id)&&names.has(l.related_id)&&l.member_id!==l.related_id)
+  .map(({member_id,related_id,relationship,note})=>({member_id,related_id,relationship,note}));
+ const panel=el('div');
+ dialog.append(el('p','Private draft · All saved family members and connections appear here, including unpublished ones.',{class:'btd-help-note'}),panel);
+ function familyList(){
+  panel.replaceChildren();
+  if(!people.length)panel.append(el('p','No family members saved yet.'));
+  const rows=new Map();
+  for(const person of people){
+   const row=el('div',null,{class:'row'});
+   row.append(el('strong',person.name),el('p',person.relationship));
+   rows.set(person.id,row);
+   panel.append(row);
+  }
+  for(const l of links){
+   const label=l.relationship==='other'?'Related to':l.relationship[0].toUpperCase()+l.relationship.slice(1)+' of';
+   rows.get(l.member_id).append(el('p',label+' '+names.get(l.related_id)));
+  }
+ }
+ let mounted=false;
+ return ()=>{
+  if(!valid(mark)||!dialog.isConnected||dialog.open)return;
+  if(typeof dialog.showModal==='function')dialog.showModal();else dialog.open=true;
+  if(!mounted){
+   familyList();
+   if(people.length&&window.BTDLivingOak?.mount){
+    const subject={name:saved.full_name,birth_date:saved.birth_date,death_date:saved.death_date};
+    try{mounted=!!window.BTDLivingOak.mount({panel,subject,people,links,privateDraft:true});}
+    catch{/* Keep the saved list available if the visual preview cannot open. */}
+    if(!mounted)familyList();
+   }
+  }
+  dialog.scrollTop=0;
+ };
+}
+function advancedFamilyLinks(p,d,id,mark,saved){
  const people=(d.entries||[]).filter(e=>e.kind==='family'),names=new Map(people.map(e=>[e.id,e.title]));
+ if(people.length){
+  const dialog=el('dialog',null,{class:'btd-tree-dialog','aria-label':'Family relationship viewer'});
+  dialog.append(el('h2','Family tree connections'),button('Close',()=>dialog.close(),'secondary'));
+  const open=privateFamilyPreview(dialog,d,saved,mark);
+  dialog.append(button('Close family tree',()=>dialog.close(),'secondary'));
+  p.append(button('View family connections full screen',open,'secondary'),dialog);
+ }
  if(people.length<2){p.append(el('p','Add at least two family members to connect them.'));return;}
+ p.append(el('p','Choose the parent first, then “Parent of”, then their child. To share the connection, check “Include connection” before saving. Under “Manage who appears publicly”, select both people and everyone else you want visible. Choose “Publish selected family entries”.',{class:'btd-help-note'}));
  const options=people.map(e=>[e.id,e.title]);const relations=[['parent','Parent of'],['child','Child of'],['spouse','Spouse of'],['partner','Partner of'],['sibling','Sibling of'],['grandparent','Grandparent of'],['grandchild','Grandchild of'],['other','Related to']];
  let linkId=null;
  const {form,submit}=formFor(p,'Save family connection',async stamp=>{
@@ -646,7 +693,6 @@ function advancedFamilyLinks(p,d,id,mark){
  const labelFor=r=>relations.find(x=>x[0]===r)?.[1]||r;
  for(const l of d.family_links||[]){const row=el('div',null,{class:'btd-family-connection row'});row.append(el('strong',names.get(l.member_id)||'Family member'),el('span',labelFor(l.relationship),{class:'btd-family-edge'}),el('strong',names.get(l.related_id)||'Family member'));if(l.note)row.append(el('p',l.note));row.append(button('Edit connection',()=>{linkId=l.id;person.value=l.member_id;related.value=l.related_id;relation.value=l.relationship;note.value=l.note||'';share.checked=l.share_link;form.scrollIntoView({block:'start',behavior:'smooth'});},'secondary'),button('Remove connection',()=>run(async stamp=>{if(!confirm('Remove this relationship? Family member records remain saved.'))return;await parityCall('remove_link',{p_mid:id,p_id:l.id});if(valid(stamp)){await showMemorial(id);say('Connection removed privately. Republish to update the public tree.');}}),'secondary'));list.append(row);}
  if(!(d.family_links||[]).length)list.append(el('p','No explicit connections yet. The saved relationships to your loved one remain intact.'));
- const dialog=el('dialog',null,{class:'btd-tree-dialog','aria-label':'Family relationship viewer'});p.append(dialog);dialog.append(el('h2','Family tree connections'),el('p','Private preview'));const display=el('div',null,{class:'btd-connected-tree'});dialog.append(display);for(const l of d.family_links||[]){const r=el('div',null,{class:'btd-family-connection'});r.append(el('strong',names.get(l.member_id)||''),el('span',labelFor(l.relationship),{class:'btd-family-edge'}),el('strong',names.get(l.related_id)||''));display.append(r);}dialog.append(button('Close',()=>dialog.close(),'secondary'));p.append(button('View family connections full screen',()=>{if(typeof dialog.showModal==='function')dialog.showModal();else dialog.open=true;},'secondary'));
 }
 function advancedMedia(p,d,id,pub,extras){
  const files=d.media||[];if(!files.length){p.append(el('p','Upload a photo, video or recording first.'));return;}
@@ -722,9 +768,14 @@ async function downloadMemorialArchive(id,d,mark){
 }
 function previewPrivateMemorial(overview,d,saved,current){
  const dlg=el('dialog',null,{class:'btd-tree-dialog btd-private-preview','aria-label':'Private memorial preview'});overview.append(dlg);
- dlg.append(el('p','Private preview — not published',{class:'btd-help-note'}),el('h2',saved.full_name),el('p',[saved.birth_date,saved.death_date].filter(Boolean).join(' – ')),el('h3','Life Story'),el('p',saved.biography||'No life story saved yet.'));
- for(const [kind,label] of [['timeline','Life Timeline'],['family','Family Tree'],['memory','Written Memories (private)']]){dlg.append(el('h3',label));for(const e of (saved.entries||[]).filter(x=>x.kind===kind)){dlg.append(el('strong',e.title),el('p',[e.event_date,e.details].filter(Boolean).join(' · ')));}}
- dlg.append(el('h3','Saved photographs and recordings'),el('p',(saved.media||[]).length+' saved files. This private draft includes content that may not be published.'));renderMediaFiles(dlg,saved,current);dlg.append(button('Close preview',()=>dlg.close(),'secondary'));overview.append(button('Preview My Memorial',()=>{if(typeof dlg.showModal==='function')dlg.showModal();else dlg.open=true;},'secondary'));
+ dlg.append(el('p','Private preview · Your saved draft',{class:'btd-help-note'}),button('Close',()=>dlg.close(),'secondary'),el('h2',saved.full_name),el('p',[saved.birth_date,saved.death_date].filter(Boolean).join(' – ')),el('h3','Life Story'),el('p',saved.biography||'No life story saved yet.'));
+ let open;
+ for(const [kind,label] of [['timeline','Life Timeline'],['family','Family Tree'],['memory','Written Memories (private)']]){
+  dlg.append(el('h3',label));
+  if(kind==='family'){open=privateFamilyPreview(dlg,d,saved,current);continue;}
+  for(const e of (saved.entries||[]).filter(x=>x.kind===kind)){dlg.append(el('strong',e.title),el('p',[e.event_date,e.details].filter(Boolean).join(' · ')));}
+ }
+ dlg.append(el('h3','Saved photographs and recordings'),el('p',(saved.media||[]).length+' saved files. This private draft includes content that may not be published.'));renderMediaFiles(dlg,saved,current);dlg.append(button('Close preview',()=>dlg.close(),'secondary'));overview.append(button('Preview My Memorial',open,'secondary'));
 }
 async function loadParityEnhancements(id,sections,overview,current){
  try{
@@ -732,7 +783,7 @@ async function loadParityEnhancements(id,sections,overview,current){
  if(!valid(current)||!overview.isConnected||!d||!saved)return;
  if(d.editable){
  savedEntryDetails(parityPanel(sections.get('family'),'Family member details','Add optional dates, biography, life status and a portrait.'),d,id,'family');
- advancedFamilyLinks(parityPanel(sections.get('family'),'Connected Family Tree','Connect people to each other, not just to the memorial subject.'),d,id,current);
+ advancedFamilyLinks(parityPanel(sections.get('family'),'Connected Family Tree','Connect family members to one another.'),d,id,current,saved);
  savedEntryDetails(parityPanel(sections.get('timeline'),'Advanced timeline details','Add a year-only or approximate milestone and link a photograph.'),d,id,'timeline');
  advancedMedia(parityPanel(sections.get('media'),'Photo and recording details','Give your photos, videos and voice recordings meaningful titles and dates.'),d,id,pubR.data,extrasR.data);
  advancedResting(parityPanel(sections.get('resting'),'Cemetery address and map','Add a location, plot and exact map pin if known.'),d,id,extrasR.data);
