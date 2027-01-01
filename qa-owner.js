@@ -648,7 +648,7 @@ showMemorial=async function(id){
  loadPilotPushControls(id,pushPanel,current);
  loadPilotExtraControls(id,mediaPublication,resting,current,selectorMedia.get(media));
  loadFamilyAccess(id,access,current);
- loadParityEnhancements(id,sections,overview,current,activity);
+ loadParityEnhancements(id,sections,overview,current,activity,select);
  jump(family,'Invite family to help manage the memorial','access');
  select(selected,false);
  quickStartLaunch(overview,id,current,select);
@@ -1573,7 +1573,155 @@ function privateGallery(container,mark,files,details=[],inPreview=false,galleryP
  return {dispose,card,fetchItem,alive,describe:info=>{details=info||[];for(const f of labels.values())f();}};
 }
 
-async function loadParityEnhancements(id,sections,overview,current,activity){
+// Owner-only links between keepsakes. Keep these controls independent of edits to the tree.
+function linkedFamilyMemorials(id,section,overview,entries,mark,selectSection){
+ const title='Linked Family Memorials';
+ const panel=parityPanel(section,title,'Connect a memorial or Living Legacy. Each owner keeps their own editing rights, billing and renewals.');
+ panel.classList.add('btd-linked-pages');section.prepend(panel);
+ const summary=el('section',null,{class:'btd-linked-overview'});
+ overview.append(summary);
+ const feedback=el('p','Checking connections…',{role:'status','aria-live':'polite',tabindex:'-1',class:'btd-links-feedback'});
+ const cards=el('div'),codes=el('div');
+ const refresh=button('Refresh connections',()=>request('list',{},'Connections refreshed.'),'secondary');
+ panel.append(feedback,cards,refresh);
+ const exchange=el('details',null,{class:'btd-link-invites'});
+ exchange.append(el('summary','Invite another owner or enter a code'),
+  el('p','Only use a code with someone you know. Once used, both owners see the other keepsake’s name and type, even if private. Both must still approve the connection.'),
+  button('Create invitation code',()=>request('invite',{},'Invitation created. Share this code privately with the other owner.'),'secondary'),
+  codes);
+ const input=field(exchange,'Code from another owner','text',{autocomplete:'off',autocorrect:'off',autocapitalize:'characters',spellcheck:'false',maxlength:64});
+ exchange.append(el('p','Enter 20 letters and numbers. Dashes and spaces are optional.',{class:'muted'}));
+ const normalize=s=>String(s||'').toUpperCase().replace(/[\s\p{Dash_Punctuation}\u2212]/gu,'');
+ exchange.append(button('Use invitation code',()=>{
+  const code=normalize(input.value);
+  if(!/^[A-F0-9]{20}$/.test(code)){report('Enter all 20 characters of the family invitation code.');return;}
+  if(confirm('Exchange keepsake names and types with the owner of this code? You can review the connection before approving.'))
+   request('redeem',{p_code:code},'Invitation accepted. Review the other keepsake before approving the connection.');
+ }));
+ panel.append(exchange);
+ const alive=()=>valid(mark)&&panel.isConnected&&overview.isConnected;
+ const people=entries.filter(e=>e.kind==='family'&&e.id);
+ const personOptions=people.map(e=>[e.id,[e.title,e.details].filter(Boolean).join(' · ')]);
+ const drafts=new Map();
+ let working=false;
+ function report(text){
+  if(!alive())return;
+  feedback.textContent=text;
+  if(!section.hidden){feedback.focus({preventScroll:true});feedback.scrollIntoView({block:'nearest'});}
+ }
+ function expiration(raw){
+  const date=raw&&new Date(raw);
+  return date&&Number.isFinite(date.getTime())?'Expires '+date.toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}):'';
+ }
+ function complete(c){return c.approved===true&&c.other_approved===true;}
+ function kind(c){return c.kind==='living'?'Living Legacy':'Memorial';}
+ function visitorLink(c,parent,full=false){
+  if(!complete(c)||c.other_published!==true||typeof c.device!=='string'||!/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(c.device))return;
+  const label='View '+kind(c)+(full?' · '+c.name:'');
+  parent.append(el('a',label,{href:'./qa-visit.html?device='+encodeURIComponent(c.device),target:'_blank',rel:'noopener noreferrer',class:'btd-linked-visit'}));
+ }
+ function status(c){
+  if(!complete(c))return c.approved?'Waiting for the other owner':c.other_approved?'Your approval needed':'Both approvals needed';
+  if(c.visible)return 'Linked on both public pages';
+  if(!c.share||!c.other_share)return !c.share?'Linked privately · visitor sharing is off':'Linked privately · waiting for the other owner to allow visitors';
+  if(!c.my_published||!c.other_published)return !c.my_published?'Linked privately · your page is private':'Linked privately · the other page is private';
+  if(!c.entry_visible||!c.other_entry_visible)return !c.entry_visible?'Linked privately · publish the selected person in Family Tree to show the link':'Linked privately · the other family entry is hidden';
+  return 'Linked privately';
+ }
+ function renderCard(c){
+  const card=el('article',null,{class:'btd-linked-card'});
+  cards.append(card);
+  const connected=complete(c);
+  card.append(el('small',kind(c)),el('h3',c.name),el('strong',status(c),{class:'btd-link-status'}));
+  if(!connected&&expiration(c.expires_at))card.append(el('p',expiration(c.expires_at),{class:'muted'}));
+  visitorLink(c,card);
+  const options=[['','Separate linked card'],...personOptions];
+  const missing=!!c.entry_id&&!people.some(e=>e.id===c.entry_id);
+  if(missing)options.push([c.entry_id,'Saved entry unavailable · choose again']);
+  const draft=drafts.get(c.id);
+  const reuse=draft&&draft.baseEntry===c.entry_id&&draft.baseShare===c.share&&draft.approved===c.approved;
+  const select=paritySelect(card,'Where should this link appear?',options,reuse?draft.entry:c.entry_id||'');
+  if(people.length)card.append(el('p','Choose an existing relative to keep their name, photo and relationship on one card.',{class:'muted'}));
+  const share=parityCheck(card,'Allow visitors to follow this connection',reuse?draft.share:c.approved===true&&c.share===true);
+  card.append(el('p','The link appears both ways once both owners approve, allow visitors and publish their pages. Any selected relatives must also be public. This step never publishes a page or relative.',{class:'muted'}));
+  const remember=()=>drafts.set(c.id,{entry:select.value,share:share.checked,baseEntry:c.entry_id,baseShare:c.share,approved:c.approved});
+  select.addEventListener('change',remember);share.addEventListener('change',remember);
+  const saveLabel=c.approved?'Save connection settings':'Approve connection';
+  card.append(button(saveLabel,()=>{
+   if(!alive()||!card.isConnected||working)return;
+   if(select.value&&!people.some(e=>e.id===select.value)){report('Choose an available person or Separate linked card.');return;}
+   const where=select.value?'the card for '+people.find(e=>e.id===select.value).title:'a separate linked card';
+   const visibility=share.checked?'Visitors can follow both links when both pages and chosen relatives are public and both owners allow sharing.':'Both visitor links will stay hidden.';
+   if(!confirm(saveLabel+' for '+c.name+' using '+where+'?\n\n'+visibility))return;
+   request(c.approved?'settings':'approve',{p_id:c.id,p_entry:select.value||null,p_share:share.checked},c.approved?'Connection settings saved.':'Your approval is saved.');
+  }));
+  const remove=connected?'Disconnect':c.approved?'Withdraw request':'Decline request';
+  card.append(button(remove,()=>{
+   if(!card.isConnected||!confirm(remove+' for '+c.name+'? This removes the connection on both sides. Both keepsakes and family entries stay intact.'))return;
+   request('remove',{p_id:c.id},'Connection removed. The family entries are unchanged.');
+  },'secondary'));
+ }
+ function renderInvite(invite){
+  const row=el('div',null,{class:'btd-invite-code'});
+  const code=normalize(invite.code).match(/.{1,4}/g)?.join('-')||'';
+  const copyNote=el('span','',{role:'status'});
+  row.append(el('p','One use · '+expiration(invite.expires_at),{class:'muted'}),el('code',code),
+   button('Copy code',async()=>{
+    if(!alive()||!row.isConnected)return;
+    try{await navigator.clipboard.writeText(code);copyNote.textContent='Copied. Send the code to the other owner privately.';}
+    catch{copyNote.textContent='Press and hold the code to copy it.';}
+   } ,'secondary'),copyNote,
+   button('Cancel invitation',()=>{
+    if(row.isConnected&&confirm('Cancel this unused code?'))request('cancel_invite',{p_id:invite.id},'Invitation canceled.');
+   },'secondary'));
+  codes.append(row);
+ }
+ function draw(data){
+  const pending=data.connections.filter(c=>!complete(c));
+  const accepted=data.connections.filter(complete);
+  summary.replaceChildren(el('h3',title));
+  if(pending.length){
+   const reviews=pending.filter(c=>!c.approved).length;
+   summary.append(el('p',pending.length+' pending · '+(reviews?reviews+' awaiting your approval':'Waiting for the other owner')));
+  }
+  for(const c of accepted){
+   if(c.other_published&&c.device)visitorLink(c,summary,true);
+   else summary.append(el('p',c.name+' · Linked privately'));
+  }
+  summary.append(button('Manage linked memorials',()=>{if(alive())selectSection('family');},'secondary'));
+  cards.replaceChildren();codes.replaceChildren();
+  for(const item of [...pending,...accepted])renderCard(item);
+  for(const invite of data.invites)renderInvite(invite);
+ }
+ async function request(action,params={},message=''){
+  if(working||!alive())return;
+  working=true;
+  const controls=[...panel.querySelectorAll('button,input,select')].filter(n=>!n.disabled);
+  controls.forEach(n=>n.disabled=true);panel.setAttribute('aria-busy','true');
+  feedback.textContent=action==='list'?'Checking connections…':'Saving…';
+  try{
+   const {data,error}=await client.rpc('btd_pilot_connections',{p_mid:id,p_action:action,...params});
+   if(!alive())return;
+   if(error||!Array.isArray(data?.connections)||!Array.isArray(data?.invites))throw Error();
+   if(params.p_id&&action!=='cancel_invite')drafts.delete(params.p_id);
+   if(action==='redeem'){input.value='';exchange.open=false;}
+   if(action==='invite')exchange.open=true;
+   draw(data);
+   if(message)report(message);else feedback.textContent='';
+   if(action==='invite'&&!section.hidden)codes.scrollIntoView({block:'nearest'});
+  }catch{
+   if(!alive())return;
+   const text=action==='redeem'?'Could not use this invitation. Check for an expired or used code, or an existing connection.':action==='list'?'Unable to check connections. Tap Refresh connections to try again.':'Could not confirm that change. Refresh connections before trying again.';
+   if(message)report(text);else feedback.textContent=text;
+  }finally{
+   working=false;
+   controls.forEach(n=>n.disabled=false);panel.setAttribute('aria-busy','false');
+  }
+ }
+ request('list');
+}
+
+async function loadParityEnhancements(id,sections,overview,current,activity,selectSection){
  try{
  const [d,saved,pubR,extrasR]=await Promise.all([parityCall('owner',{p_mid:id}),rpc('editor',{p_memorial:id}),client.rpc('btd_pilot_my_publication',{p_memorial_id:id}),client.rpc('btd_pilot_owner_extras',{p_memorial_id:id})]);
  if(!valid(current)||!overview.isConnected||!d||!saved||saved.id!==id)return;
@@ -1581,6 +1729,7 @@ async function loadParityEnhancements(id,sections,overview,current,activity){
  if(d.editable){
  const selectors={...d,selectorOrder:saved.media};
  const familySection=sections.get('family');
+ if(saved.full_name!==QA_DRAFT_NAME)linkedFamilyMemorials(id,familySection,overview,d.entries||[],current,selectSection);
  const detailsPanel=parityPanel(familySection,'Family member details','Choose a person to add a portrait or edit their details.');
  const gallery=savedEntryDetails(detailsPanel,selectors,id,'family',pubR.data);
  const connections=parityPanel(familySection,'Connected Family Tree','Start with one known relationship to '+(saved.full_name||'the person this keepsake honors')+'. Connect each generation using Parent of or Child of. Choose later for people whose relationship you want help with.');
