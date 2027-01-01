@@ -70,7 +70,7 @@ footer .service-link{display:inline-block;padding:10px 5px}
 <link rel="stylesheet" href="./in-action.css?v=118">
 <link rel="stylesheet" href="./living-oak.css?v=20270101.24">
 <script defer src="./living-oak.js?v=20270101.24"></script>
-<script defer src="./visit.js?v=20270101.24"></script>
+<script defer src="./visit.js?v=20270101.25"></script>
 <script defer src="./in-action.js?v=118"></script>
 <meta name="description" content="Explore a sample memorial, try a free temporary preview and see how Beyond the Dates keepsakes can connect a family to stories, photos and voices.">
 </head><body>
@@ -344,8 +344,8 @@ window.addEventListener('hashchange',()=>{
         } else if (result.portal_status === 'activation_required') {
             show('Beyond the Dates', 'Public activation isn’t open yet. Please keep your activation card safe and follow the private instructions that came with it.');
         } else if (result.portal_status === 'memorial_available') {
-            show('In Loving Memory',
-                'Memorial viewing is currently in development.');
+            show('Opening your keepsake',
+                'Please wait a moment.');
         } else if (result.portal_status === 'private') {
             show('Private Memorial',
                 'This memorial is not currently available for public viewing.');

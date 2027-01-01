@@ -4,13 +4,53 @@ const KEY='sb_publishable_WeBM-jCuJYdVwo6QiFzcQw_de11qLfs';
 const RETURN='https://beyondthedates.life/activate-gift.html';
 const client=window.supabase?.createClient(API,KEY,{auth:{storageKey:'btd-private-customer-session',flowType:'implicit',detectSessionInUrl:true,persistSession:true,autoRefreshToken:true}});
 const root=document.getElementById('app'),status=document.getElementById('status'),account=document.getElementById('account');
+const privateViews=new Set(),editorGalleries=new WeakMap();
 let epoch=0, busy=false, policy=null, recovery=location.hash.includes('type=recovery'), urls=[];
 function el(tag,text,attrs={}) {const e=document.createElement(tag);if(text!==null&&text!==undefined)e.textContent=text;for(const [k,v] of Object.entries(attrs)){if(k==='class')e.className=v;else if(k==='hidden')e.hidden=v;else e.setAttribute(k,String(v));}return e;}
 function button(title,click,cls=''){const b=el('button',title,{type:'button',class:cls});b.addEventListener('click',click);return b;}
 function say(message){status.textContent=message||'';}
-function clear(){for(const u of urls)URL.revokeObjectURL(u);urls=[];root.replaceChildren();account.replaceChildren();}
+function clear(){for(const dispose of privateViews)dispose();for(const u of urls)URL.revokeObjectURL(u);urls=[];root.replaceChildren();account.replaceChildren();}
 function panel(title,description){const s=el('section',null,{class:'panel'});s.append(el('h2',title));if(description)s.append(el('p',description,{class:'muted'}));root.append(s);return s;}
-function field(form,name,type,options={}){const l=el('label',name);const input=el(type==='textarea'?'textarea':'input',null,type==='textarea'?options:{type,...options});l.append(input);form.append(l);return input;}
+// Direct date typing avoids month/year scrolling on phones; saved value stays ISO.
+function typedDateISO(raw){
+ const s=String(raw||'').trim();if(!s)return '';
+ let y,m,d;const iso=s.match(/^(\d{4})-(\d{2})-(\d{2})$/),us=s.match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{4})$/),digits=s.match(/^(\d{2})(\d{2})(\d{4})$/);
+ if(iso)[y,m,d]=iso.slice(1).map(Number);else if(us||digits){const v=(us||digits).slice(1).map(Number);[m,d,y]=v;}else return null;
+ if(y<1||y>9999||m<1||m>12||d<1)return null;
+ const days=[31,(y%4===0&&(y%100!==0||y%400===0))?29:28,31,30,31,30,31,31,30,31,30,31];
+ if(d>days[m-1])return null;
+ return String(y).padStart(4,'0')+'-'+String(m).padStart(2,'0')+'-'+String(d).padStart(2,'0');
+}
+function displayTypedDate(raw){
+ const v=typedDateISO(raw);return v?v.slice(5,7)+'/'+v.slice(8,10)+'/'+v.slice(0,4):String(raw||'');
+}
+// Format stored calendar dates directly. Only timestamps represent an instant in a time zone.
+function lifeDates(record){
+ return [record.birth_date,record.death_date].filter(Boolean).map(displayTypedDate).join(' – ');
+}
+function directDateInput(label,options={}){
+ const input=el('input',null,{...options,type:'text',inputmode:'numeric',placeholder:'MM/DD/YYYY',maxlength:'10',autocomplete:'off',class:'btd-date-input'});
+ const native=Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value');
+ const raw=()=>native.get.call(input);
+ const validDate=()=>{const v=raw();input.setCustomValidity(v&&typedDateISO(v)===null?'Enter a valid month, day and four-digit year (MM/DD/YYYY).':'');};
+ Object.defineProperty(input,'value',{configurable:true,get(){const s=raw();return typedDateISO(s)??s;},set(v){native.set.call(input,displayTypedDate(v));validDate();}});
+ input.addEventListener('input',()=>{
+  const before=raw(),caret=input.selectionStart??before.length;
+  if(typedDateISO(before)&&/[-/.]/.test(before)){native.set.call(input,displayTypedDate(before));}
+  else if(!/[A-Za-z]/.test(before)){
+   const count=before.slice(0,caret).replace(/\D/g,'').length,ds=before.replace(/\D/g,'').slice(0,8);
+   const formatted=ds.slice(0,2)+(ds.length>2?'/'+ds.slice(2,4):'')+(ds.length>4?'/'+ds.slice(4):'');
+   native.set.call(input,formatted);let pos=0,n=0;while(pos<formatted.length&&n<count){if(/\d/.test(formatted[pos]))n++;pos++;}try{input.setSelectionRange(pos,pos);}catch{}
+  }
+  validDate();
+ });
+ input.addEventListener('blur',()=>{const v=typedDateISO(raw());if(v)native.set.call(input,displayTypedDate(v));validDate();});
+ const hint=el('small','Type month, day, and four-digit year — e.g. 01/15/1917.',{class:'btd-password-help'});label.append(input,hint);
+ queueMicrotask(()=>input.form?.addEventListener('reset',()=>setTimeout(validDate,0)));
+ return input;
+}
+function field(form,name,type,options={}){const l=el('label',name);if(type==='date'){const input=directDateInput(l,options);form.append(l);return input;}const input=el(type==='textarea'?'textarea':'input',null,type==='textarea'?options:{type,...options});l.append(input);form.append(l);return input;}
+
 function passwordControl(input,isNew){
  const helper=el('small',isNew?'Password must be at least 12 characters.':'New passwords must be at least 12 characters. Enter your existing password to sign in.',{class:'btd-password-help'});
  const id='password-help';helper.id=id;input.setAttribute('aria-describedby',id);
@@ -45,32 +85,58 @@ function renderAuth(mode='signin',initialEmail=''){clear(); const signup=mode===
 function signout(){epoch++;clear();say('Signing out…');client.auth.signOut({scope:'local'}).then(({error})=>{if(error){say('Sign out could not be confirmed; close this tab on a shared device.');return;}boot();});}
 function addAccount(){account.append(button('Sign out',signout,'secondary'));}
 function renderRecovery(){clear();const p=panel('Choose a new password','Use a new, unique password.');const {form,submit}=formFor(p,'Update password',async mark=>{if(pw.value.length<12)throw Error('Password must be at least 12 characters.');const {error}=await client.auth.updateUser({password:pw.value});pw.value='';if(error)throw Error('Password update unsuccessful. Restart recovery.');if(!valid(mark))return;recovery=false;await client.auth.signOut({scope:'local'});await boot();say('Password updated. Sign in with your new password.');});const pw=field(form,'New password','password',{required:true,minlength:12,maxlength:128,autocomplete:'new-password'});passwordControl(pw,true);submit();}
-function renderClaim(){clear();addAccount();const p=panel('Activate your gift','Enter the one-time code handwritten on your card and your loved one’s name. Your Signature gift includes 500 MB and the first year of preservation from activation. Your physical keepsake will be linked later.');
- const {form,submit}=formFor(p,'Activate memorial',async mark=>{
+const DRAFT_NAME='Keepsake setup in progress';
+const keepsakeKinds=['remembrance','living'];
+const kindNames={remembrance:'In memory of someone',living:'Living Legacy'};
+const onboardingKinds=new Map();
+const isLiving=id=>onboardingKinds.get(id)==='living';
+async function getOnboardingKind(id){const {data,error}=await client.rpc('btd_onboarding_get_kind',{p_mid:id});if(error)throw Error('Could not load keepsake type. Please try again.');if(data===null)return 'remembrance';
+ if(!keepsakeKinds.includes(data))throw Error('Could not load keepsake type. Please try again.');
+ return data;}
+async function setOnboardingKind(id,kind){const {data,error}=await client.rpc('btd_onboarding_set_kind',{p_mid:id,p_kind:kind});if(error||data!==true)throw Error('Could not save this keepsake type. A Living Legacy cannot have a date of passing.');onboardingKinds.set(id,kind);return kind;}
+function kindChoices(parent,selected,handler){
+ const group=el('div',null,{class:'btd-kind-choices','aria-label':'Choose keepsake type'});
+ for(const [kind,title,desc] of [['remembrance','In memory of someone','Honor a loved one who has passed away.'],['living','Living Legacy','Preserve your own life story, or the story of someone still living.']]){
+ const b=button('',()=>handler(kind),'secondary btd-kind-choice');b.setAttribute('aria-pressed',String(selected===kind));b.append(el('strong',title),el('span',desc));group.append(b);
+ }parent.append(group);
+}
+function renderClaim(kind=null){clear();addAccount();
+ if(!keepsakeKinds.includes(kind)){document.querySelector('.hero h1').textContent='Your keepsake';const p=panel('Whose story will you tell?','Choose what your keepsake will open. You’ll enter the code from your card next, then add names and dates in Quick Start.');kindChoices(p,null,renderClaim);p.append(el('p','Both choices start private. Your memories are published only when you choose.',{class:'muted'}));return;}
+ const p=panel('Activate your keepsake','Enter the one-time code handwritten on your card. Your Signature gift includes 500 MB and the first year of preservation from activation. After activation, Quick Start will ask for the person’s name and dates.');p.append(el('p',kindNames[kind],{class:'btd-kind-selected'}),button('Change keepsake type',()=>renderClaim(),'secondary'));
+
+ const {form,submit}=formFor(p,'Activate keepsake',async mark=>{
   const a={backup_acknowledged:backup.checked,terms_accepted:checks.terms.checked,privacy_acknowledged:checks.privacy.checked,preservation_accepted:checks.preservation.checked,liability_accepted:checks.liability.checked};
   for(const k of ['terms','privacy','preservation','liability'])a[k+'_version']=policy[k].version;
-  const cleaned=normalizeActivationCode(code.value);if(!/^[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{16}$/.test(cleaned))throw Error('Enter all 16 letters and numbers from your activation card. Dashes and spaces are optional.');const result=await rpc('claim',{p_code:cleaned,p_name:name.value.trim(),p_agreements:a});code.value='';
-  if(!valid(mark))return;if(!result?.success)throw Error('Gift activation is unavailable. Verify the code, confirm your purchase with Beyond the Dates and try again later.');say('Your private memorial is ready.');quickStartNew.add(result.memorial_id);await showMemorial(result.memorial_id);
+  const cleaned=normalizeActivationCode(code.value);if(!/^[23456789ABCDEFGHJKLMNPQRSTUVWXYZ]{16}$/.test(cleaned))throw Error('Enter all 16 letters and numbers from your activation card. Dashes and spaces are optional.');const {data:result,error:claimError}=await client.rpc('btd_onboarding_claim',{p_code:cleaned,p_kind:kind,p_agreements:a});if(claimError)throw Error('Unable to activate your keepsake. Please try again.');code.value='';
+  if(!valid(mark))return;if(!result?.success)throw Error('Gift activation is unavailable. Verify the code, confirm your purchase with Beyond the Dates and try again later.');say('Your private keepsake is ready.');onboardingKinds.set(result.memorial_id,kind);quickStartNew.add(result.memorial_id);await showMemorial(result.memorial_id);
  });
- const code=field(form,'Private activation code','text',{maxlength:48,autocomplete:'off',autocapitalize:'characters',spellcheck:'false',required:true});const codeHelp=el('small','Enter the 16 letters and numbers on your card. Dashes and spaces are optional.',{class:'btd-password-help',id:'activation-code-help'});code.setAttribute('aria-describedby','activation-code-help');code.parentElement.append(codeHelp);
- const name=field(form,'Name of your loved one','text',{maxlength:200,required:true,autocomplete:'off'});
+ const code=field(form,'Private activation code','text',{maxlength:48,autocomplete:'off',autocapitalize:'characters',spellcheck:'false',required:true});const codeHelp=el('small','Find the 16 letters and numbers on the activation card in your box. Your email link only verifies your account. Dashes and spaces are optional.',{class:'btd-password-help',id:'activation-code-help'});code.setAttribute('aria-describedby','activation-code-help');code.parentElement.append(codeHelp);
  const checks=policyList(form,true);const backup=check(form,'I understand that Beyond the Dates should not be the only copy of irreplaceable photos, videos, recordings and memories. I should keep independent copies of my originals. The same-provider recovery copy is not an independent disaster backup. This acknowledgment is not a waiver of my rights.');submit();
 }
 function formatBytes(bytes){return (Number(bytes||0)/1048576).toFixed(1)+' MB';}
 const noticeLabels={30:'Renewal due in 30 days',7:'Renewal due in 7 days',0:'Preservation renewal is due','-30':'Renewal 30 days overdue','-60':'Renewal 60 days overdue','-83':'Suspension in 7 days','-90':'Memorial editing suspended','-335':'Retention review in 30 days','-358':'Retention review in 7 days'};
-function preservationDate(v){return new Date(v).toLocaleDateString();}
+function preservationDate(v){
+ if(!v)return '';
+ if(/^\d{4}-\d{2}-\d{2}$/.test(v))return displayTypedDate(v);
+ return new Date(v).toLocaleDateString('en-US',{month:'2-digit',day:'2-digit',year:'numeric'});
+}
 function showPreservation(life){if(life.state==='active')return;
  const p=panel(life.can_edit?'Preservation renewal overdue':'Preservation recovery access',life.can_edit?'You may still edit during the 90-day grace period.':'Editing and new uploads are suspended. You can sign in, view and download your existing memories without a renewal payment.');
  p.append(el('p','Editing suspension: '+preservationDate(life.suspend_at)),el('p','Earliest retention review: '+preservationDate(life.review_after)),el('p','No automatic deletion or charge. Renewal restores editing on this same memorial. Contact us to renew in person or request additional retention time.'),el('a','Contact support',{href:'mailto:support@beyondthedates.life'}));
 }
-function renderMediaFiles(media,d,mark){for(const item of d.media||[]){const row=el('div',null,{class:'row'});row.append(el('strong',item.label),el('p',item.kind+' · '+formatBytes(item.bytes),{class:'muted'}));row.append(button('Open / download',()=>run(async m=>{const {data,error}=await client.storage.from('memorial-media').download(item.path);if(error||!data)throw Error('File unavailable. Contact support for recovery help.');if(!valid(m)||!valid(mark))return;const url=URL.createObjectURL(data);urls.push(url);const a=el('a','Download original',{href:url,download:item.label});let preview;if(item.kind==='photo')preview=el('img',null,{src:url,alt:item.label,loading:'lazy'});else preview=el(item.kind==='video'?'video':'audio',null,{src:url,controls:'controls',preload:'metadata'});row.append(preview,a);say('File opened.');}),'secondary'));media.append(row);}}
+function renderMediaFiles(media,d,mark){
+ const files=d.media||[];if(!files.length)return;
+ const gallery=privateGallery(media,mark,files,d.media_details||[]);
+ editorGalleries.set(media,gallery);
+ for(const item of files)media.append(gallery.card(item));
+}
 function renderRecoveryMemorial(d,mark){const p=panel('Your saved memories','Download your written memories and each original media file. Keep these copies somewhere safe.');
- p.append(el('p',[d.birth_date,d.death_date].filter(Boolean).join(' – ')),el('p',d.biography||''));
+ p.append(el('p',lifeDates(d)),el('p',d.biography||''));
  const entries=(d.entries||[]).map(({kind,title,details,event_date})=>({kind,title,details,event_date}));
- for(const e of entries){const r=el('div',null,{class:'row'});r.append(el('strong',e.title),el('p',[e.kind,e.event_date,e.details].filter(Boolean).join(' · ')));p.append(r);}
+ for(const e of entries){const r=el('div',null,{class:'row'});r.append(el('strong',e.title),el('p',[e.kind,displayTypedDate(e.event_date),e.details].filter(Boolean).join(' · ')));p.append(r);}
  const content={name:d.full_name,birth_date:d.birth_date,death_date:d.death_date,biography:d.biography,entries};
  const url=URL.createObjectURL(new Blob([JSON.stringify(content,null,2)],{type:'application/json'}));urls.push(url);p.append(el('a','Download written memories',{href:url,download:'memorial-written-memories.json'}));
- const m=panel('Photos, videos and voice recordings','Open and download each original file.');renderMediaFiles(m,d,mark);p.append(button('Download complete memorial ZIP',()=>run(async stamp=>{const metadata=await parityCall('owner',{p_mid:d.id});await downloadMemorialArchive(d.id,metadata,stamp);})));
+ const m=panel('Photos, videos and voice recordings','Choose Save a copy beneath a memory to keep the original on your device.');renderMediaFiles(m,d,mark);p.append(button('Download complete memorial ZIP',()=>run(async stamp=>{const metadata=await parityCall('owner',{p_mid:d.id});await downloadMemorialArchive(d.id,metadata,stamp);})));
 }
 async function reminderPreferences(giftsPanel,mark){try{const data=await rpc('delivery_preferences_get');if(!valid(mark)||!root.contains?.(giftsPanel))return;const p=panel('Preservation reminders','In-app reminders are always retained. Optional email and device notices may be enabled or disabled by you.');
  const email=el('p',data.email_available?(data.email_enabled?'Email reminders enabled':'Email reminders disabled'):'Email delivery is not available yet.');p.append(email);
@@ -83,19 +149,53 @@ async function reminderPreferences(giftsPanel,mark){try{const data=await rpc('de
  const j=sub.toJSON();try{await rpc('delivery_push_set',{p_endpoint:j.endpoint,p_p256dh:j.keys.p256dh,p_auth:j.keys.auth,p_enabled:true});}catch(e){await sub.unsubscribe().catch(()=>{});throw e;}if(valid(m)){say('Device reminders enabled.');await boot();}});},'secondary');p.append(push);
  p.append(button('Turn off reminders on this device',()=>run(async m=>{const registration=await navigator.serviceWorker.getRegistration('/activate-gift.html');const sub=await registration?.pushManager.getSubscription();if(!sub){say('No current subscription on this device.');return;}const j=sub.toJSON();await rpc('delivery_push_set',{p_endpoint:j.endpoint,p_p256dh:j.keys.p256dh,p_auth:j.keys.auth,p_enabled:false});await sub.unsubscribe();if(valid(m)){say('Device reminders disabled.');await boot();}}),'secondary'));
  }catch{/* optional provider configuration must not prevent memorial recovery */}}
-function renderChoices(gifts){clear();addAccount();const p=panel('Your memorials');for(const g of gifts){const row=el('div',null,{class:'row'});row.append(el('strong',g.name),el('p','Preservation through '+new Date(g.preservation_until).toLocaleDateString(),{class:'muted'}),button('Open memorial',()=>run(()=>showMemorial(g.memorial_id))));p.append(row);}p.append(button('Activate another gift',renderClaim,'secondary'));
+function renderChoices(gifts){clear();addAccount();const p=panel('Your memorials');for(const g of gifts){const row=el('div',null,{class:'row'});row.append(el('strong',g.name),el('p','Preservation through '+preservationDate(g.preservation_until),{class:'muted'}),button('Open memorial',()=>run(()=>showMemorial(g.memorial_id))));p.append(row);}p.append(button('Activate another gift',renderClaim,'secondary'));
  const mark=epoch;reminderPreferences(p,mark);client.rpc('btd_private_my_preservation_notices').then(({data,error})=>{if(!valid(mark)||!Array.isArray(data)||error||!data.length)return;const section=panel('Preservation reminders','Renewals are arranged in person; no automatic charges.');for(const n of data){const row=el('div',null,{class:'row'});const gift=gifts.find(g=>g.memorial_id===n.memorial_id);row.append(el('strong',gift?.name||'Your memorial'),el('p',noticeLabels[n.milestone_days]||'Preservation reminder'),el('p','Preservation through '+preservationDate(n.preservation_until)));if(!n.read_at)row.append(button('Mark as read',()=>run(async m=>{const result=await rpc('read_preservation_notice',{p_notice:n.id});if(result?.read&&valid(m)){await boot();say('Reminder marked as read.');}}),'secondary'));section.append(row);}}).catch(()=>{});
 }
+// Use the same order as the saved cards, even when only some files can be shared.
+const selectorMedia=new WeakMap();
+function selectorTitles(files,available,details=[]){
+ const ids=new Set(files.map(m=>m.id));
+ const order=[...files,...available.filter(m=>!ids.has(m.id))];
+ const titles=new Map();
+ for(const photo of order.filter(m=>m.kind==='photo')){
+  const label=mediaName(photo,order,details);
+  titles.set(label,(titles.get(label)||0)+1);
+ }
+ return item=>{
+  const number=mediaName(item,order),name=mediaName(item,order,details);
+  if(name===number||(item.kind==='photo'&&titles.get(name)===1))return name;
+  return number+' · '+name;
+ };
+}
 async function showMemorial(id){const mark=epoch;const life=await rpc('preservation_access',{p_memorial:id});const d=await rpc('editor',{p_memorial:id});if(!valid(mark))return;if(!d?.id||d.id!==id||typeof life?.can_edit!=='boolean'||!life.can_retrieve)throw Error('Memorial access unavailable.');
- clear();addAccount();const nav=panel(d.full_name,'Private memorial · Signature gift · Physical keepsake pending until delivered');nav.append(el('p','Storage '+formatBytes(d.storage_used)+' of '+formatBytes(d.storage_limit)+' · Preservation through '+new Date(d.preservation_until).toLocaleDateString(),{class:'muted'}),button('Your memorials',()=>run(boot),'secondary'));
+ if(life.can_edit&&!onboardingKinds.has(id)){
+  const mode=await getOnboardingKind(id);
+  if(!valid(mark))return;
+  onboardingKinds.set(id,mode);
+ }
+ clear();addAccount();const nav=panel(d.full_name,(isLiving(id)?'Private Living Legacy':'Private memorial')+' · Signature gift');nav.append(el('p','Storage '+formatBytes(d.storage_used)+' of '+formatBytes(d.storage_limit)+' · Preservation through '+preservationDate(d.preservation_until),{class:'muted'}),button('Your memorials',()=>run(boot),'secondary'));
  showPreservation(life);if(!life.can_edit){renderRecoveryMemorial(d,mark);return;}
- const story=panel('Life story');const sf=formFor(story,'Save life story',async mark=>{await rpc('save_story',{p_memorial:id,p_name:name.value.trim(),p_birth:birth.value||null,p_death:death.value||null,p_biography:bio.value});if(valid(mark)){await showMemorial(id);say('Life story saved.');}});
- const name=field(sf.form,'Full name','text',{required:true,maxlength:200});name.value=d.full_name;const birth=field(sf.form,'Birth date','date');birth.value=d.birth_date||'';const death=field(sf.form,'Date of passing','date');death.value=d.death_date||'';const bio=field(sf.form,'Biography','textarea',{rows:7,maxlength:50000});bio.value=d.biography||'';sf.submit();
+ const story=panel('Life story');const sf=formFor(story,'Save life story',async mark=>{if(!name.value.trim()||name.value.trim()===DRAFT_NAME)throw Error('Please enter a name.');await rpc('save_story',{p_memorial:id,p_name:name.value.trim(),p_birth:birth.value||null,p_death:death.value||null,p_biography:bio.value});if(valid(mark)){await showMemorial(id);say('Life story saved.');}});
+ const name=field(sf.form,'Full name','text',{required:true,maxlength:200});name.value=d.full_name===DRAFT_NAME?'':d.full_name;const birth=field(sf.form,'Birth date','date');birth.value=d.birth_date||'';const death=field(sf.form,'Date of passing','date');death.value=d.death_date||'';if(isLiving(id))death.parentElement.remove();const bio=field(sf.form,'Biography','textarea',{rows:7,maxlength:50000});bio.value=d.biography||'';sf.submit();
  const entries=d.entries||[];
  for(const [kind,title,labelText] of [['timeline','Timeline','Milestone'],['family','Family','Family member'],['memory','Written memories','Memory title']]){
-  const p=panel(title);for(const e of entries.filter(e=>e.kind===kind)){const row=el('div',null,{class:'row'});row.append(el('strong',e.title),el('p',[e.event_date,e.details].filter(Boolean).join(' · ')));row.append(button('Edit',()=>{entryId=e.id;entryTitle.value=e.title;entryDetails.value=e.details||'';if(dt)dt.value=e.event_date||'';cancel.hidden=false;entryTitle.focus();},'secondary'),button('Remove',()=>{if(!confirm('Remove this entry?'))return;run(async mark=>{await rpc('remove_entry',{p_memorial:id,p_id:e.id});if(valid(mark)){await showMemorial(id);say(kind==='family'?'Family member removed from saved entries. Review and publish the updated public family tree.':'Entry removed.');}});},'secondary'));p.append(row);}
-  let entryId=null;const ef=formFor(p,'Save '+labelText.toLowerCase(),async mark=>{await rpc('save_entry',{p_memorial:id,p_id:entryId,p_kind:kind,p_title:entryTitle.value,p_details:entryDetails.value,p_event_date:dt?.value||null});if(valid(mark)){await showMemorial(id);say(kind==='family'?'Family member saved. Review the public family tree to publish your changes.':'Entry saved.');}});
-  const entryTitle=field(ef.form,labelText,'text',{required:true,maxlength:200});let dt;if(kind==='timeline')dt=field(ef.form,'Date (optional)','date');const entryDetails=field(ef.form,kind==='family'?'Relationship / details':'Details','textarea',{rows:3,maxlength:10000});ef.submit();const cancel=button('Cancel editing',()=>{entryId=null;ef.form.reset();cancel.hidden=true;const heading=ef.form.querySelector('h3');if(heading)heading.textContent='Add '+labelText.toLowerCase();},'secondary');cancel.hidden=true;ef.form.append(cancel);
+  const p=panel(title);for(const e of entries.filter(e=>e.kind===kind)){const row=el('div',null,{class:'row'});row.append(el('strong',e.title),el('p',[displayTypedDate(e.event_date),e.details].filter(Boolean).join(' · ')));row.append(button('Edit',()=>{entryId=e.id;entryTitle.value=e.title;entryDetails.value=e.details||'';if(dt)dt.value=e.event_date||'';cancel.hidden=false;entryTitle.focus();},'secondary'),button('Remove',()=>{if(!confirm('Remove this entry?'))return;run(async mark=>{await rpc('remove_entry',{p_memorial:id,p_id:e.id});if(valid(mark)){await showMemorial(id);say(kind==='family'?'Family member removed from saved entries. Review and publish the updated public family tree.':'Entry removed.');}});},'secondary'));p.append(row);}
+  let entryId=null;
+  const ef=formFor(p,'Save '+labelText.toLowerCase(),async mark=>{
+   const when=dt?.value||null;
+   const result=await rpc('save_entry',{p_memorial:id,p_id:entryId,p_kind:kind,p_title:entryTitle.value,p_details:entryDetails.value,p_event_date:when});
+   if(!valid(mark))return;
+   if(kind==='timeline'&&result?.saved!==true)throw Error('We couldn’t confirm that save. Check your saved milestones before trying again.');
+   await showMemorial(id);
+   if(!valid(mark))return;
+   if(kind==='timeline'){
+    say('Milestone '+(entryId?'updated':'saved')+(when?' for '+displayTypedDate(when):'')+'. Add another or tap Review and publish timeline. Visitors won’t see this change until you publish.');
+    return;
+   }
+   say(kind==='family'?'Family member saved. Review the public family tree to publish your changes.':'Entry saved.');
+  });
+  const entryTitle=field(ef.form,labelText,'text',{required:true,maxlength:200});let dt;if(kind==='timeline')dt=field(ef.form,'Date (optional)','date');const entryDetails=kind==='family'?familyRelationshipField(ef.form,d.full_name):field(ef.form,'Details','textarea',{rows:3,maxlength:10000});ef.submit();const cancel=button('Cancel editing',()=>{entryId=null;ef.form.reset();cancel.hidden=true;const heading=ef.form.querySelector('h3');if(heading)heading.textContent='Add '+labelText.toLowerCase();if(kind==='timeline')ef.form.querySelector('.btd-milestone-hint').textContent=milestoneHint;},'secondary');cancel.hidden=true;ef.form.append(cancel);
  }
  const media=panel('Photos, videos and voice recordings','Upload individual files up to 50 MB. Keep backup copies of your originals.');
  const mf=formFor(media,'Upload file',async mark=>{
@@ -103,7 +203,9 @@ async function showMemorial(id){const mark=epoch;const life=await rpc('preservat
  });
  const file=field(mf.form,'Choose file','file',{required:true,accept:'image/jpeg,image/png,image/webp,image/heic,image/heif,image/gif,video/mp4,video/quicktime,video/webm,audio/mpeg,audio/mp4,audio/wav,audio/aac,audio/ogg,audio/webm,.heic,.heif,.mov,.m4a'});mf.submit();
  renderMediaFiles(media,d,mark);
- const privatePanel=panel('Privacy & backups','Your memorial content is private unless selected for publication. New uploads require a private recovery copy before being marked saved. Recovery copies are in the same service, not independent disaster backups. Keep original media independently. Sharing, publication and full backup export are not available in this private pilot.');const a=el('a','Contact support',{href:'mailto:support@beyondthedates.life'});privatePanel.append(a);
+ selectorMedia.set(media,{files:d.media||[],details:[],name:d.full_name,hasDates:!!(d.birth_date||(!isLiving(id)&&d.death_date)),
+  hasStory:!!d.biography?.trim(),milestones:entries.filter(e=>e.kind==='timeline').length});
+ const privatePanel=panel('Privacy & backups','Your memorial content is private unless selected for publication. New uploads require a private recovery copy before being marked saved. Recovery copies are in the same service, not independent disaster backups. Keep original media independently. Choose what visitors can see in Publish & Design.');const a=el('a','Contact support',{href:'mailto:support@beyondthedates.life'});privatePanel.append(a);
 }
 async function boot(){
  const mark=++epoch;clear();say('Checking gift availability…');
@@ -129,11 +231,11 @@ showMemorial=async function(id){
    if(pubError)throw Error('Publication status unavailable');
    if(pub?.published&&pub.device){
      const header=root.querySelector('.panel p');if(header)header.textContent='Public visitor snapshot · Signature gift';
-     publication.textContent='An approved copy of the life story, timeline and selected photos is visible to anyone who opens the keepsake link. Family tree publication is managed separately; other unselected files remain private. Edits and new uploads are not automatically published. New uploads require a private recovery copy; recovery copies are not independent backups. Keep original media independently.';
+     publication.textContent='An approved copy of the life story, timeline and selected photos is visible to anyone who opens the keepsake link. Family portraits are shared through Family Tree. A photo can appear there even when it is unchecked in Publish & Design. Edits and new uploads are not automatically published. New uploads require a private recovery copy; recovery copies are not independent backups. Keep original media independently.';
      const support=privatePanel.querySelector('a');
      const link=el('a','View memorial',{href:'https://beyondthedates.life/?device='+encodeURIComponent(pub.device),target:'_blank',rel:'noopener noreferrer'});privatePanel.insertBefore(link,support);
      privatePanel.insertBefore(button('Make memorial private',()=>run(async mark=>{if(!confirm('Make the visitor memorial private? Your original memorial and files will remain saved.'))return;const {error}=await client.rpc('btd_pilot_unpublish',{p_memorial_id:id});if(error)throw Error('Could not make the memorial private. Please contact support.');if(valid(mark)){await showMemorial(id);say('Memorial is now private.');}}),'secondary'),support);
-   }else publication.textContent='Your memorial content is private unless selected for publication. New uploads require a private recovery copy before being marked saved. Recovery copies are in the same service, not independent disaster backups. Keep original media independently. Contact support to request publication of selected content. Full backup export is not available in this pilot.';
+   }else publication.textContent='Your memorial content is private unless selected for publication. New uploads require a private recovery copy before being marked saved. Recovery copies are in the same service, not independent disaster backups. Keep original media independently. Choose what visitors can see in Publish & Design.';
  }catch{if(valid(current)&&privatePanel.isConnected)publication.textContent='Unable to check visitor access. Contact support to confirm privacy status. Keep original media independently.';}
 };
 
@@ -144,55 +246,190 @@ showMemorial=async function(id){
  const privacy=Array.from(root.querySelectorAll('.panel')).find(p=>p.querySelector('h2')?.textContent==='Privacy & backups');if(!privacy)return;
  try{
   const [{data:pub,error},{data:extra,error:extraError}]=await Promise.all([client.rpc('btd_pilot_my_publication',{p_memorial_id:id}),client.rpc('btd_parity_owner',{p_mid:id})]);
-  if(error||!valid(current)||!privacy.isConnected||!pub?.eligible)return;
+  if(!valid(current)||!privacy.isConnected)return;
+  const media=Array.from(root.querySelectorAll('.panel')).find(p=>selectorMedia.has(p));
+  const catalog=selectorMedia.get(media)||{files:[]};
+  catalog.details=extra?.media_details||[];
+  editorGalleries.get(media)?.describe(catalog.details);
+  if(error||!pub?.eligible)return;
   const design=extra?.design||{};
   const choices=panel('Public memorial','Your saved edits stay private until you choose what to publish. Anyone who opens your keepsake link can see the published selection.');
   root.insertBefore(choices,root.children[1]||null);
   const statusLine=el('p',pub.published?'Currently public':'Currently private',{class:'muted'});choices.append(statusLine);
   if(pub.published&&pub.device)choices.append(el('a','View public memorial',{href:'https://beyondthedates.life/?device='+encodeURIComponent(pub.device),target:'_blank',rel:'noopener noreferrer'}));
-  const privacyText=privacy.querySelector('p');if(privacyText)privacyText.textContent='Manage visitor access in the Public memorial section above. Your original media and private recovery copies remain private. Recovery copies are not independent backups; keep originals independently.';
-  choices.append(el('p','Choose which dates and content will be visible. Family tree entries are managed separately in Family Tree. Private written memories and all unselected files stay private. Choose which video and voice files to share in Photos & Media. Review everything before sharing.'));
+  const privacyText=privacy.querySelector('p');if(privacyText)privacyText.textContent='Choose what visitors can see in Publish & Design. Family portraits can appear in the family tree separately from the photo gallery. Keep your own copies of your original files.';
+  choices.append(el('h3','Choose what visitors will see'));
   const box=(label,selected,parent)=>{const l=el('label',null,{class:'check'});const x=el('input',null,{type:'checkbox'});x.checked=!!selected;l.append(x,el('span',label));parent.append(l);return x;};
-  const datesVisible=box('Show birth and passing dates',design.show_dates!==false,choices);
-  const galleryVisible=box('Show selected photographs in gallery',design.show_gallery!==false,choices);
   const includeStory=box('Include saved life story',pub.include_story,choices);
   const includeTimeline=box('Include saved timeline',pub.include_timeline,choices);
-  choices.append(el('h3','Photos to publish'));
+  if(catalog.milestones)choices.append(el('p','Check this box to publish '+(catalog.milestones===1?'your saved milestone':'all '+catalog.milestones+' saved milestones')+'. Review dates and details in Timeline first.',{class:'muted'}));
+  if(!catalog.milestones)choices.append(el('p','No milestones saved yet. Add your first one in Timeline.',{class:'muted'}));
+  const datesVisible=box(isLiving(id)?'Show birth date':'Show birth and passing dates',design.show_dates!==false,choices);
+  choices.append(el('h3','Choose photos to share'));
   const selected=new Set(pub.selected_photo_ids||[]), available=Array.isArray(pub.available_photos)?pub.available_photos:[], checks=[];
-  const coverLabel=el('label','Header photo');const cover=el('select');cover.style.cssText='display:block;width:100%;padding:10px;border-radius:6px;';coverLabel.append(cover);
-  cover.append(el('option','No header photo',{value:''}));
-  function syncCover(){const previous=cover.value;cover.replaceChildren(el('option','No header photo',{value:''}));for(const item of checks)if(item.input.checked)cover.append(el('option',item.title,{value:item.photo.id}));if([...cover.options].some(o=>o.value===previous))cover.value=previous;}
-  if(!available.length)choices.append(el('p','Upload a JPEG photo in Photos, videos and voice recordings first.'));
-  for(const [i,photo] of available.entries()){
-    const row=el('div',null,{class:'row'});const title='Photo '+(i+1)+' · '+(photo.label||'JPEG');
-    const input=box(title,selected.has(photo.id),row);
-    checks.push({photo,input,title});input.addEventListener('change',syncCover);
-    const preview=button('Preview photo',()=>run(async mark=>{if(row.querySelector('img'))return;const {data,error}=await client.storage.from('memorial-media').download(photo.path);if(error||!data)throw Error('Could not preview this photo.');if(!valid(mark)||!row.isConnected)return;const url=URL.createObjectURL(data);urls.push(url);const img=el('img',null,{src:url,alt:'Photo '+(i+1)});img.style.cssText='display:block;max-width:100%;max-height:260px;object-fit:contain;margin-top:10px;';row.append(img);say('Photo preview opened.');}),'secondary');row.append(preview);choices.append(row);
+  if(!available.length)choices.append(el('p','To share a photo here, add a JPEG in Photos & Media. Other formats can still appear in your private preview.'));
+  else choices.append(el('p','Check photos for the gallery or header. Tap a picture to look closer.'),
+   el('p','For a portrait that belongs only in the family tree, leave its box unchecked here. Share it through Family Tree.',{class:'btd-help-note'}));
+  const portraits=familyPortraitIds(extra?.entries,extra?.entry_details);
+  const eligible=available.map(photo=>({...photo,kind:'photo'}));
+  const chooser=eligible.length?privateGallery(choices,current,eligible,catalog.details):null;
+  const photoTitle=selectorTitles(catalog.files,eligible,catalog.details);
+  const grid=el('div',null,{class:'btd-photo-grid'});choices.append(grid);
+  for(const photo of eligible){
+    const row=el('div',null,{class:'row'}),title=photoTitle(photo);
+    row.append(chooser.card(photo,true));
+    const input=box(title==='Your photo'?'Share this photo':title,selected.has(photo.id),row);
+    if(portraits.has(photo.id)){
+     const badge=el('small',null,{class:'btd-help-note'});
+     const explain=()=>badge.textContent=input.checked?'Family portrait · Also selected for the gallery or header.':'Family portrait · Share separately in Family Tree.';
+     input.addEventListener('change',explain);explain();row.append(badge);
+    }
+    checks.push({photo,input,title});grid.append(row);
   }
-  syncCover();cover.value=pub.cover_photo_id||'';choices.append(coverLabel);
-  const bgLabel=el('label','Cover background photo (optional — Tree of Life is standard)');const bg=el('select');bgLabel.append(bg);choices.append(bgLabel);
-  const syncBg=()=>{const previous=bg.value;bg.replaceChildren(el('option','Standard theme background',{value:''}));for(const x of checks)if(x.input.checked)bg.append(el('option',x.title,{value:x.photo.id}));if([...bg.options].some(o=>o.value===previous))bg.value=previous;};checks.forEach(x=>x.input.addEventListener('change',syncBg));syncBg();bg.value=design.background_id||'';
-  const customCrop=box('Use precise portrait position and zoom',design.portrait_custom===true,choices);
-  const slider=(label,min,max,initial)=>{const l=el('label',label),out=el('output',String(initial)),input=el('input',null,{type:'range',min,max,value:initial});input.addEventListener('input',()=>{out.textContent=input.value;});l.append(out,input);choices.append(l);return input;};
-  const px=slider('Portrait horizontal position',0,100,design.portrait_x??50),py=slider('Portrait vertical position',0,100,design.portrait_y??50),pz=slider('Portrait zoom (%)',100,300,design.portrait_zoom??100);
+  const galleryVisible=box('Show selected photos in the gallery',design.show_gallery!==false,choices);
+  galleryVisible.parentElement.hidden=!available.length;
+  choices.append(el('h3','Design your header'));
+  const selection=(parent,label,options,value)=>{
+   const l=el('label',label,{class:'btd-design-field'}),s=el('select');
+   for(const [v,t] of options)s.append(el('option',t,{value:v}));
+   s.value=value;l.append(s);parent.append(l);return s;
+  };
+  const cover=selection(choices,'Header photo · round portrait',[],'');
+  const bg=selection(choices,'Cover background',[],'');
+  const theme=selection(choices,'Header colors',[['black_gold','Black and antique gold'],['navy_red','Navy and crimson']],pub.theme||'black_gold');
+  const tip=el('p',null,{class:'muted'});choices.append(tip);
+  const previewBox=el('div',null,{class:'btd-design-preview'});
+  const previewPortrait=el('div',null,{class:'btd-preview-portrait btd-draft-portrait',hidden:true});
+  const previewImage=el('img',null,{alt:'Private portrait preview'});previewPortrait.append(previewImage);
+  const previewText=el('div',null,{class:'btd-preview-copy'});
+  const previewTribute=el('p');
+  previewText.append(el('small',isLiving(id)?'Living Legacy':'In loving memory'),el('h3',catalog.name||'Your keepsake'),previewTribute);
+  previewBox.append(previewPortrait,previewText);
+  const live=el('div',null,{class:'btd-live-header'}),controls=el('div',null,{class:'btd-crop-controls'});
+  const progress=el('p','',{role:'status',class:'muted'}),retry=button('Try loading again',()=>loadHeader(),'secondary');
+  live.append(previewBox,progress,retry,controls);
+  choices.append(el('p','Private header preview',{class:'btd-live-title'}),live);
+  const crop=selection(controls,'Header crop',[['center','Centered photo'],['right','Portrait from right side']],pub.cover_crop||'center');
+  const customCrop=box('Use precise position and zoom',design.portrait_custom===true,controls);
+  const slider=(label,min,max,initial)=>{
+   const l=el('label',null,{class:'btd-range'}),out=el('output',String(initial)),input=el('input',null,{type:'range',min,max,value:initial});
+   input.addEventListener('input',()=>{out.textContent=input.value;customCrop.checked=true;adjust();});
+   l.append(el('span',label),out,input);controls.append(l);return input;
+  };
+  const pz=slider('Portrait zoom (%)',100,300,design.portrait_zoom??100);
+  const px=slider('Horizontal position',0,100,design.portrait_x??50),py=slider('Vertical position',0,100,design.portrait_y??50);
+  controls.append(el('p','Zoom in first to move the portrait in both directions. The background stays centered.',{class:'muted'}));
+  controls.append(button('Reset portrait',()=>{
+   for(const input of [px,py,pz]){
+    input.value=input===pz?'100':'50';input.parentElement.querySelector('output').textContent=input.value;
+   }
+   customCrop.checked=false;crop.value='center';adjust();changed();
+  },'secondary'));
   const tributeText=field(choices,'Personal tribute under the name (optional)','textarea',{rows:2,maxlength:500});tributeText.value=design.tribute||'';
-  const previewBox=el('div',null,{class:'btd-design-preview'});const previewPortrait=el('div',null,{class:'btd-preview-portrait'});const previewImage=el('img',null,{alt:'Private portrait preview'});previewPortrait.append(previewImage);previewBox.append(previewPortrait,el('h3','Private design preview'),el('p','In loving memory'));choices.append(previewBox);previewBox.hidden=true;
-  const adjust=()=>{previewImage.style.objectPosition=px.value+'% '+py.value+'%';previewImage.style.transform='scale('+Number(pz.value)/100+')';previewImage.style.transformOrigin=px.value+'% '+py.value+'%';};[px,py,pz].forEach(x=>x.addEventListener('input',adjust));
-  choices.append(button('Preview selected cover and portrait',()=>run(async mark=>{previewBox.hidden=false;previewBox.style.backgroundImage='';previewPortrait.hidden=!cover.value;const load=async id=>{const p=available.find(x=>x.id===id);if(!p)return '';const {data,error}=await client.storage.from('memorial-media').download(p.path);if(error||!data)throw Error('Could not load selected photograph.');const url=URL.createObjectURL(data);urls.push(url);return url;};if(cover.value)previewImage.src=await load(cover.value);if(bg.value){const url=await load(bg.value);if(url)previewBox.style.backgroundImage='linear-gradient(0deg,#120f0cd9,#120f0c44),url("'+url+'")';}adjust();if(valid(mark))say('Private cover preview loaded. Nothing was published.');}),'secondary'));
-  const selection=(label,options,value)=>{const l=el('label',label),s=el('select');s.style.cssText='display:block;width:100%;padding:10px;border-radius:6px;';for(const [v,t] of options)s.append(el('option',t,{value:v}));s.value=value;l.append(s);choices.append(l);return s;};
-  const crop=selection('Header crop',[['center','Centered photo'],['right','Portrait from right side']],pub.cover_crop||'center');
-  const theme=selection('Header colors',[['black_gold','Tree of Life · black and antique gold (standard)'],['navy_red','Navy and crimson']],pub.theme||'black_gold');
-  choices.append(el('p','Save changes in the life story and timeline before publishing. New uploads are not selected automatically.'));
+  function adjust(){
+   const precise=customCrop.checked;
+   previewPortrait.className='btd-preview-portrait btd-draft-portrait'+(!precise&&crop.value==='right'?' right':'');
+   previewImage.style.objectPosition=previewImage.style.transformOrigin=precise?px.value+'% '+py.value+'%':'';
+   previewImage.style.transform=precise?'scale('+Number(pz.value)/100+')':'';
+  }
+  function previewCopy(){
+   previewBox.className='btd-design-preview'+(theme.value==='navy_red'?' navy-red':'');
+   previewTribute.textContent=tributeText.value.trim();previewTribute.hidden=!previewTribute.textContent;
+  }
+  // Reuse the private thumbnail cache. Changes of selection invalidate slower downloads.
+  let revision=0;
+  async function loadHeader(){
+   const request=++revision,portrait=cover.value,background=bg.value;
+   const load=key=>{
+    const item=eligible.find(p=>p.id===key);
+    return item?chooser.fetchItem(item):Promise.resolve(null);
+   };
+   const currentView=()=>request===revision&&valid(current)&&choices.isConnected;
+   retry.hidden=true;controls.hidden=!portrait;previewPortrait.hidden=true;
+   previewImage.onerror=null;previewImage.removeAttribute('src');previewBox.style.backgroundImage='';previewBox.style.backgroundPosition='';
+   progress.textContent=portrait||background?'Loading your header…':'';
+   adjust();previewCopy();
+   const [face,scene]=await Promise.all([load(portrait),load(background)]);
+   if(!currentView())return;
+   function failed(){
+    if(!currentView())return;
+    progress.textContent='A photo could not be previewed. Try again before publishing.';retry.hidden=false;
+   }
+   progress.textContent='';
+   if(face){
+    previewImage.onerror=()=>{if(currentView()){previewPortrait.hidden=true;failed();}};
+    previewImage.src=face;previewPortrait.hidden=false;
+   }
+   if(scene)previewBox.style.backgroundPosition='center';
+   if(scene)previewBox.style.backgroundImage='linear-gradient(0deg,#120f0cdd,#120f0c55),url("'+scene+'")';
+   if((portrait&&!face)||(background&&!scene))failed();
+  }
+  function syncPhotos(portrait,background){
+   const included=checks.filter(x=>x.input.checked);
+   for(const [picker,empty,value] of [[cover,'No header photo',portrait],[bg,theme.value==='navy_red'?'Standard navy and crimson':'Tree of Life (standard)',background]]){
+    picker.replaceChildren(el('option',empty,{value:''}));
+    for(const x of included)picker.append(el('option',x.title,{value:x.photo.id}));
+    picker.value=included.some(x=>x.photo.id===value)?value:'';
+    picker.disabled=!included.length;
+   }
+   tip.textContent=!included.length?'Check a photo above to use it in your header.':!cover.value?'Choose a header photo to position the round portrait.':'';
+   tip.hidden=!tip.textContent;
+   loadHeader();
+  }
+  for(const x of checks)x.input.addEventListener('change',()=>syncPhotos(cover.value,bg.value));
+  for(const picker of [cover,bg,theme])picker.addEventListener('change',()=>syncPhotos(cover.value,bg.value));
+  crop.addEventListener('change',()=>{customCrop.checked=false;adjust();});
+  customCrop.addEventListener('change',adjust);
+  tributeText.addEventListener('input',previewCopy);
+  syncPhotos(pub.cover_photo_id,design.background_id);
+  const review=el('div',null,{class:'btd-public-review'});
+  const summary=el('p','',{'aria-live':'polite'});review.append(el('h3','Review before sharing'),summary);
+  review.append(el('small','Family Tree, Final Resting Place, videos and voice recordings have separate sharing controls. These settings will stay as they are.'));
+  choices.append(review);
   const ack=box('I approve sharing the selected saved content with anyone who opens the keepsake link.',false,choices);
+  function reviewSelection(){
+   const count=checks.filter(x=>x.input.checked).length,events=catalog.milestones||0;
+   const story=!includeStory.checked?'off':catalog.hasStory===false?'no story saved':'included';
+   const timeline=!includeTimeline.checked?'off':events+' saved milestone'+(events===1?'':'s');
+   const dates=!datesVisible.checked?'off':catalog.hasDates===false?'none saved':'included';
+   return ['Life story — '+story,'Timeline — '+timeline,'Dates — '+dates,
+    'Gallery — '+(galleryVisible.checked?count+' photo'+(count===1?'':'s'):'off'),
+    'Portrait — '+(cover.value?'included':'none'),'Background — '+(bg.value?'selected photo':theme.value==='navy_red'?'navy and crimson':'Tree of Life'),
+    'Personal tribute — '+(tributeText.value.trim()?'included':'none')].join('\n');
+  }
+  function changed(){
+   ack.checked=false;
+   const next=reviewSelection();if(summary.textContent!==next)summary.textContent=next;
+  }
+  for(const control of [includeStory,includeTimeline,datesVisible,galleryVisible,...checks.map(x=>x.input),cover,bg,theme,crop,customCrop,px,py,pz,tributeText]){
+   control.addEventListener('change',changed);
+   if([px,py,pz,tributeText].includes(control))control.addEventListener('input',changed);
+  }
+  changed();
   choices.append(button('Publish selected content',()=>run(async mark=>{
+   if(catalog.name===DRAFT_NAME)throw Error('Save a name in Life Story before publishing.');
    if(!ack.checked)throw Error('Please confirm that you approve the selected public content.');
    const photoIds=checks.filter(x=>x.input.checked).map(x=>x.photo.id);
-   if(extraError)throw Error('Design settings could not be loaded. Refresh before publishing.');
+   if(extraError||!extra)throw Error('Design settings could not be loaded. Refresh before publishing.');
    if(!galleryVisible.checked&&photoIds.some(p=>p!==cover.value&&p!==bg.value))throw Error('Unselect gallery photographs or enable the gallery. Portrait and background photographs may still be shared.');
-   if(!confirm('Publish the selected life story, timeline, dates, cover design and '+photoIds.length+' selected photograph(s)? Any selected advanced milestone details may also appear. Family publication choices are unchanged.'))return;
-   const {error}=await client.rpc('btd_parity_publish_design',{p_mid:id,p_story:includeStory.checked,p_timeline:includeTimeline.checked,p_photos:photoIds,p_cover:cover.value||null,p_theme:theme.value,p_crop:crop.value,p_background:bg.value||null,p_dates:datesVisible.checked,p_gallery:galleryVisible.checked,p_custom:customCrop.checked,p_x:Number(px.value),p_y:Number(py.value),p_zoom:Number(pz.value),p_tribute:tributeText.value,p_confirm:true});
-   if(error)throw Error('Unable to publish. Check the selections or contact support.');
-   if(valid(mark)){await showMemorial(id);say('Your selected memorial content is now public.');}
+   if(!valid(mark)||!choices.isConnected)return;
+   if(!confirm('Publish these choices for anyone who opens the keepsake link?\n\n'+reviewSelection()+'\n\nSelected milestone details may also appear. Other sharing settings stay the same.'))return;
+   const freeze=[...choices.querySelectorAll('input,textarea,select')].filter(node=>!node.disabled);
+   freeze.forEach(node=>node.disabled=true);
+   let result;
+   try{
+    result=await client.rpc('btd_parity_publish_design',{p_mid:id,p_story:includeStory.checked,p_timeline:includeTimeline.checked,p_photos:photoIds,p_cover:cover.value||null,p_theme:theme.value,p_crop:crop.value,p_background:bg.value||null,p_dates:datesVisible.checked,p_gallery:galleryVisible.checked,p_custom:customCrop.checked,p_x:Number(px.value),p_y:Number(py.value),p_zoom:Number(pz.value),p_tribute:tributeText.value,p_confirm:true});
+   }finally{freeze.forEach(node=>node.disabled=false);}
+   const {data:published,error}=result;
+   if(!valid(mark)||!choices.isConnected)return;
+   if(error||published!==true)throw Error('Unable to publish. Check your selections or contact support.');
+   memorialSections.set(id,'home');
+   try{await showMemorial(id);}
+   catch{if(valid(mark))say('Your selected content is public. Refresh to reopen your dashboard.');return;}
+   if(valid(mark)){
+    say(isLiving(id)?'Your selected Living Legacy content is now public.':'Your selected memorial content is now public.');
+    dashboardTop(mark);
+   }
   })));
   if(pub.published)choices.append(button('Make memorial private',()=>run(async mark=>{if(!confirm('Make the visitor memorial private? Your saved memories remain in your account.'))return;const {error}=await client.rpc('btd_pilot_unpublish',{p_memorial_id:id});if(error)throw Error('Unable to make private. Contact support.');if(valid(mark)){await showMemorial(id);say('Memorial is now private.');}}),'secondary'));
  }catch{if(valid(current)&&privacy.isConnected)say('Could not load public memorial controls. Your saved memories are unchanged.');}
@@ -241,7 +478,7 @@ showMemorial=async function(id){
  try{
   const {data,error}=await client.rpc('btd_pilot_owner_family',{p_memorial_id:id});
   if(error||!data||!valid(current))return;
-  const p=panel('Public family tree','Choose individual family entries to show to visitors. All unselected family names and relationships remain private. Only publish people and details you have permission to share.');
+  const p=panel('Public family tree','Select the people to show with their saved relationships and approved details or portraits. Connections require both people and the connection to be shared. Publishing a portrait here leaves the gallery and header unchanged.');
   const publ=Array.from(root.querySelectorAll('.panel')).find(x=>x.querySelector('h2')?.textContent==='Public memorial');
   if(publ)root.insertBefore(p,publ.nextSibling);
   else root.insertBefore(p,root.children[2]||null);
@@ -250,7 +487,7 @@ showMemorial=async function(id){
   if(!checks.length)p.append(el('p','Add people in the Family section first.'));
   if(data.editable)p.append(button('Publish selected family entries',()=>run(async mark=>{
    const ids=checks.filter(c=>c.input.checked).map(c=>c.id);
-   if(!confirm(ids.length?'Publish the '+ids.length+' selected family names, explicitly selected advanced details and family connections to everyone with the memorial link?':'Remove the family tree from the public memorial? Private family entries will stay saved.'))return;
+   if(!confirm(ids.length?'Publish the '+ids.length+' selected family names, approved portraits, selected details and family connections to everyone with the memorial link?':'Remove the family tree from the public memorial? Private family entries will stay saved.'))return;
    const {error}=await client.rpc('btd_pilot_publish_family',{p_memorial_id:id,p_ids:ids,p_confirm:true});
    if(error)throw Error('Unable to update the public family tree.');if(valid(mark)){await showMemorial(id);say(ids.length?'Selected family entries published.':'Public family tree hidden.');}
   })));
@@ -259,6 +496,16 @@ showMemorial=async function(id){
 
 /* Section-based memorial owner workspace. Existing authenticated actions and publication permissions are preserved. */
 const memorialSections=new Map();
+// Focus the dashboard title before scrolling. On iOS, dialog focus restoration can otherwise leave the viewport at the launcher.
+function dashboardTop(mark){
+ const title=document.querySelector('.hero h1'),head=root.querySelector('.btd-owner-head');
+ if(!valid(mark)||!title||!head)return;
+ title.setAttribute('tabindex','-1');
+ title.focus({preventScroll:true});
+ const reset=()=>window.scrollTo({top:0,left:0,behavior:'instant'});
+ reset();
+ requestAnimationFrame(()=>{if(valid(mark)&&head.isConnected&&document.activeElement===title)reset();});
+}
 const OWNER_SECTION_ICONS={"story": "<svg viewBox=\"0 0 24 24\" width=\"28\" height=\"28\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M12 7v14M3 4h5q4 0 4 3 0-3 4-3h5v15h-5q-4 0-4 2-1-2-4-2H3z\"/></svg>", "timeline": "<svg viewBox=\"0 0 24 24\" width=\"28\" height=\"28\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><rect x=\"3\" y=\"5\" width=\"18\" height=\"16\" rx=\"2\"/><path d=\"M7 3v4m10-4v4M3 10h18m-13 4h3m3 0h3m-9 3h3\"/></svg>", "family": "<svg viewBox=\"0 0 24 24\" width=\"28\" height=\"28\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><rect x=\"9\" y=\"2\" width=\"6\" height=\"5\" rx=\"1\"/><rect x=\"2\" y=\"17\" width=\"6\" height=\"5\" rx=\"1\"/><rect x=\"16\" y=\"17\" width=\"6\" height=\"5\" rx=\"1\"/><path d=\"M12 7v5H5v5m7-5h7v5\"/></svg>", "media": "<svg viewBox=\"0 0 24 24\" width=\"28\" height=\"28\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><rect x=\"3\" y=\"3\" width=\"18\" height=\"18\" rx=\"2\"/><circle cx=\"8\" cy=\"8\" r=\"2\"/><path d=\"m3 17 5-5 4 4 4-6 5 7\"/></svg>", "resting": "<svg viewBox=\"0 0 24 24\" width=\"28\" height=\"28\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 1 1 16 0Z\"/><circle cx=\"12\" cy=\"10\" r=\"2.5\"/></svg>", "tributes": "<svg viewBox=\"0 0 24 24\" width=\"28\" height=\"28\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M12 2c0 3-4 5-3 8 1 3 6 3 6-1 0-3-2-4-3-7ZM12 12v2m-4 0h8v8H8zM5 22h14\"/></svg>", "publish": "<svg viewBox=\"0 0 24 24\" width=\"28\" height=\"28\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><circle cx=\"18\" cy=\"5\" r=\"3\"/><circle cx=\"6\" cy=\"12\" r=\"3\"/><circle cx=\"18\" cy=\"19\" r=\"3\"/><path d=\"m9 11 6-4m-6 7 6 4\"/></svg>", "access": "<svg viewBox=\"0 0 24 24\" width=\"28\" height=\"28\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><rect x=\"9\" y=\"2\" width=\"6\" height=\"5\" rx=\"1\"/><rect x=\"2\" y=\"17\" width=\"6\" height=\"5\" rx=\"1\"/><rect x=\"16\" y=\"17\" width=\"6\" height=\"5\" rx=\"1\"/><path d=\"M12 7v5H5v5m7-5h7v5\"/></svg>", "notifications": "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\"><path d=\"M18 8a6 6 0 0 0-12 0c0 7-3 8-3 9h18c0-1-3-2-3-9M10 21h4\"/></svg>", "home": "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linejoin=\"round\"><path d=\"m3 11 9-8 9 8v10h-6v-7H9v7H3z\"/></svg>", "settings": "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\"><circle cx=\"12\" cy=\"12\" r=\"3\"/><circle cx=\"12\" cy=\"12\" r=\"9\" stroke-dasharray=\"4 2\"/></svg>"};
 const baseOwnerShow=showMemorial;
 showMemorial=async function(id){
@@ -273,15 +520,22 @@ showMemorial=async function(id){
  header.classList.add('btd-owner-head');
  const publicLink=publication?.querySelector('a[href*="?device="]');
  const name=header.querySelector('h2')?.textContent||'Your memorial';
+ const living=isLiving(id);
+ if(living){
+  if(h1)h1.textContent='Living Legacy dashboard';
+  if(publication)publication.querySelector('h2').textContent='Public Living Legacy';
+ }
+ if(name===DRAFT_NAME){header.querySelector('h2').textContent='Your keepsake setup';quickStartNew.add(id);}
+
  const actions=el('div',null,{class:'actions'});const returnBtn=[...header.querySelectorAll('button')].find(b=>b.textContent==='Your memorials');
- if(publicLink){actions.append(el('a','View Public Memorial',{href:publicLink.href,target:'_blank',rel:'noopener noreferrer'}));}
+ if(publicLink){actions.append(el('a',living?'View Public Living Legacy':'View Public Memorial',{href:publicLink.href,target:'_blank',rel:'noopener noreferrer'}));}
  if(returnBtn)actions.append(returnBtn);header.append(actions);
- const nav=el('nav',null,{class:'btd-owner-nav','aria-label':'Memorial dashboard sections'});header.after(nav);
+ const nav=el('nav',null,{class:'btd-owner-nav','aria-label':living?'Living Legacy dashboard sections':'Memorial dashboard sections'});header.after(nav);
  const workspace=el('div',null,{class:'btd-owner-workspace',id:'btd-owner-workspace'});
  nav.after(workspace);
  const makeGroup=(key,parts)=>{const g=el('div',null,{'data-section':key});for(const p of parts)if(p)g.append(p);workspace.append(g);return g;};
  const overview=el('section',null,{class:'panel'});
- overview.append(el('h2','Your memorial at a glance'),el('p','Choose a section above to edit saved content, review tributes or manage what visitors see.'));
+ overview.append(el('h2',living?'Your Living Legacy at a glance':'Your memorial at a glance'),el('p','Choose a section above to edit saved content, review tributes or manage what visitors see.'));
  const stats=el('div',null,{class:'btd-owner-stats'});
  for(const [n,t] of [[timeline.querySelectorAll('.row').length,'Milestones'],[family.querySelectorAll('.row').length,'Family members'],[media.querySelectorAll('.row').length,'Files']]){
    const card=el('div',null,{class:'btd-owner-stat'});card.append(el('strong',String(n)),el('span',t));stats.append(card);
@@ -318,8 +572,8 @@ showMemorial=async function(id){
  pushPanel.append(el('h2','Phone notifications'),el('p','Checking optional phone notification availability…'),el('p','Preservation reminders can be reviewed from Your memorials.',{class:'muted'}));
  const mediaPublication=el('section',null,{class:'panel'});
  mediaPublication.append(el('h2','Publish Videos & Voice Recordings'),el('p','Choose exactly which recordings visitors may play. Your other files remain private.'));
- const resting=el('section',null,{class:'panel'});
- resting.append(el('h2','Final Resting Place'),el('p','Add the cemetery and optional location details. You choose whether to share them publicly.'));
+ const resting=living?null:el('section',null,{class:'panel'});
+ resting?.append(el('h2','Final Resting Place'),el('p','Save a resting place privately or choose what visitors can see.'));
  const access=el('section',null,{class:'panel'});
  access.append(el('h2','Family & Access'),el('p','Invite trusted relatives to contribute or help manage your memorial. Family tree names alone do not give account access.'));
  const defs=[
@@ -338,7 +592,7 @@ showMemorial=async function(id){
  const sections=new Map();const btns=[];let selected=memorialSections.get(id)||'home';
  const select=(key,scroll=true)=>{
   if(!sections.has(key))key='home';selected=key;memorialSections.set(id,key);
-  sections.forEach((g,k)=>g.hidden=k!==key);
+  sections.forEach((g,k)=>{g.hidden=k!==key;if(g.hidden)for(const player of g.querySelectorAll('video,audio'))player.pause();});
   for(const [k,b] of btns)b.setAttribute('aria-pressed',String(k===key));
   if(scroll)workspace.scrollIntoView({block:'start',behavior:'smooth'});
  };
@@ -346,7 +600,7 @@ showMemorial=async function(id){
    if(!parts.some(Boolean))continue;
    const group=makeGroup(key,parts);sections.set(key,group);
    const b=button('',()=>select(key),'secondary');b.type='button';b.setAttribute('aria-pressed','false');const iconBox=el('span',null,{class:'btd-nav-icon','aria-hidden':'true'});iconBox.innerHTML=OWNER_SECTION_ICONS[key]||'';b.append(iconBox,el('span',label));if(key==='notifications'&&Number(activity?.pending_count)>0){b.append(el('span',String(activity.pending_count)+' awaiting review',{class:'btd-notification-badge'}));}nav.append(b);btns.push([key,b]);
-   const back=button('Back to dashboard sections',()=>{select('home',false);nav.scrollIntoView({block:'start',behavior:'smooth'});},'secondary btd-nav-back');group.append(back);
+   const back=button('Back to dashboard sections',()=>{select('home',false);dashboardTop(current);},'secondary btd-nav-back');group.append(back);
  }
  // Preserve important renewal/recovery notices as visible above the tab workspace.
  for(const p of panels){if(p!==header&&!workspace.contains(p))nav.before(p);}
@@ -355,12 +609,18 @@ showMemorial=async function(id){
  const entryPanel=(p,title,filterLabel)=>{
   const form=p?.querySelector('form');if(!form)return;
   const heading=el('h3','Add '+title);form.prepend(heading);
+  if(p===timeline){
+   const hint=el('p',milestoneHint,{class:'btd-milestone-hint',id:'btd-milestone-hint'});
+   heading.after(hint,timelineGuide());
+   form.querySelector('input')?.setAttribute('aria-describedby',hint.id);
+  }
   form.classList.add('btd-entry-form');p.querySelector('h2').after(form);
   const savedRows=[...p.querySelectorAll(':scope > .row')];
+  if(p===timeline&&savedRows.length)p.append(el('h3','Saved milestones ('+savedRows.length+')',{class:'btd-saved-milestones'}));
   if(savedRows.length){
    const label=el('label',filterLabel);const input=el('input',null,{type:'search',placeholder:'Search saved entries'});label.append(input);p.append(label);
    const list=el('div',null,{class:'btd-entry-list'});p.append(list);
-   for(const row of savedRows){list.append(row);const edit=[...row.querySelectorAll('button')].find(b=>b.textContent==='Edit');if(edit)edit.addEventListener('click',()=>{heading.textContent='Edit '+title;form.scrollIntoView({block:'start',behavior:'smooth'});});}
+   for(const row of savedRows){list.append(row);const edit=[...row.querySelectorAll('button')].find(b=>b.textContent==='Edit');if(edit)edit.addEventListener('click',()=>{heading.textContent='Edit '+title;if(p===timeline)form.querySelector('.btd-milestone-hint').textContent='Tap Save milestone to update this event. Cancel editing to add a different event.';form.scrollIntoView({block:'start',behavior:'smooth'});});}
    input.addEventListener('input',()=>{for(const row of savedRows)row.hidden=!row.textContent.toLowerCase().includes(input.value.trim().toLowerCase());});
   }
  };
@@ -378,23 +638,21 @@ showMemorial=async function(id){
   if(pubButton)familyPub.insertBefore(details,pubButton);
   if(!checkRows.length)details.open=true;
  }
- if(publication){
-  const photoRows=[...publication.querySelectorAll(':scope > .row')];
-  if(photoRows.length){
-   const details=el('details',null,{class:'btd-compact-list'});const summary=el('summary');const grid=el('div',null,{class:'btd-photo-grid'});
-   details.append(summary,grid);publication.insertBefore(details,photoRows[0]);
-   const update=()=>summary.textContent=photoRows.filter(row=>row.querySelector('input')?.checked).length+' of '+photoRows.length+' photos selected';
-   for(const row of photoRows){row.querySelector('input')?.addEventListener('change',update);grid.append(row);}update();
+ if(media){
+  const rows=[...media.querySelectorAll(':scope > .row')];
+  if(rows.length){
+   const wrapper=el('div',null,{class:'btd-saved-gallery'});
+   media.append(el('h3','Your saved memories'),el('p','Tap a photograph to enlarge it. Use the play button to watch or listen.'),wrapper);
+   for(const row of rows)wrapper.append(row);
   }
  }
- if(media){const rows=[...media.querySelectorAll(':scope > .row')];if(rows.length){const wrapper=el('div',null,{class:'btd-photo-grid'});media.append(el('h3','Saved photos, videos and recordings'),wrapper);for(const row of rows)wrapper.append(row);}}
  jump(notifications,'Review visitor tributes','tributes');
  notifications.append(button('Refresh activity',()=>run(async mark=>{if(valid(mark))await showMemorial(id);}), 'secondary'));
  jump(privacy,'Manage notifications','notifications');
  loadPilotPushControls(id,pushPanel,current);
- loadPilotExtraControls(id,mediaPublication,resting,current);
+ loadPilotExtraControls(id,mediaPublication,resting,current,selectorMedia.get(media));
  loadFamilyAccess(id,access,current);
- loadParityEnhancements(id,sections,overview,current);
+ loadParityEnhancements(id,sections,overview,current,activity,select);
  jump(family,'Invite family to help manage the memorial','access');
  select(selected,false);
  quickStartLaunch(overview,id,current,select);
@@ -412,7 +670,7 @@ async function loadPilotPushControls(id,p,current){
   const {data,error}=await client.rpc('btd_pilot_push_owner_status',{p_memorial_id:id});
   if(!valid(current)||!p.isConnected)return;
   if(error||!data?.available){p.querySelector('p').textContent='Phone alerts are not available for this memorial yet. You can still review visitor activity above.';return;}
-  const info=p.querySelector('p');if(info)info.textContent='Enable this phone for visitor alerts and optional birthday, remembrance and family notifications.';
+  const info=p.querySelector('p');if(info)info.textContent=isLiving(id)?'Enable this phone for visitor alerts and optional birthday and family notifications.':'Enable this phone for visitor alerts and optional birthday, remembrance and family notifications.';
   if(!('serviceWorker' in navigator)||!('PushManager' in window)||!('Notification' in window)){p.append(el('p','This browser does not currently support push notifications. On iPhone, add the site to your Home Screen and open it there.'));return;}
   let registration=await navigator.serviceWorker.getRegistration('/activate-gift.html');
   let sub=await registration?.pushManager.getSubscription();
@@ -449,17 +707,18 @@ async function loadPilotPushControls(id,p,current){
 }
 
 /* Explicitly opt-in video/voice public selections and resting place visibility. */
-async function loadPilotExtraControls(id,mediaPanel,restingPanel,current){
+async function loadPilotExtraControls(id,mediaPanel,restingPanel,current,catalog={files:[]}){
  try{
   const {data,error}=await client.rpc('btd_pilot_owner_extras',{p_memorial_id:id});
-  if(!valid(current)||!mediaPanel.isConnected||!restingPanel.isConnected)return;
-  if(error||!data){mediaPanel.append(el('p','Public recording selections are not yet available for this memorial. Your uploads are private.'));restingPanel.append(el('p','Resting place settings are not yet available for this memorial.'));return;}
+  if(!valid(current)||!mediaPanel.isConnected||(restingPanel&&!restingPanel.isConnected))return;
+  if(error||!data){mediaPanel.append(el('p','Public recording selections are not yet available for this memorial. Your uploads are private.'));restingPanel?.append(el('p','Resting place settings are not yet available for this memorial.'));return;}
   const selected=new Set(data.media_ids||[]),inputs=[];
+  const recordingTitle=selectorTitles(catalog.files,data.available||[],catalog.details);
   for(const [kind,title] of [['video','Videos'],['audio','Voice Recordings']]){
    mediaPanel.append(el('h3',title));
    const items=(data.available||[]).filter(m=>m.kind===kind);
    if(!items.length){mediaPanel.append(el('p','No saved '+title.toLowerCase()+' yet. Use the upload form above.',{class:'muted'}));continue;}
-   items.forEach((m,i)=>{const row=el('label',null,{class:'check'}),check=el('input',null,{type:'checkbox'});check.checked=selected.has(m.id);check.disabled=!data.editable;row.append(check,el('span',m.label||title+' '+(i+1)));mediaPanel.append(row);inputs.push({id:m.id,check});});
+   items.forEach(m=>{const row=el('label',null,{class:'check'}),check=el('input',null,{type:'checkbox'});check.checked=selected.has(m.id);check.disabled=!data.editable;row.append(check,el('span',recordingTitle(m)));mediaPanel.append(row);inputs.push({id:m.id,check});});
   }
   if(data.editable){
    mediaPanel.append(el('p','These are original audio and video files, which may contain voices, images, or embedded information. Only share recordings you have permission to publish.',{class:'btd-help-note'}));
@@ -473,20 +732,29 @@ async function loadPilotExtraControls(id,mediaPanel,restingPanel,current){
     if(valid(mark)){await showMemorial(id);say('Recording selections saved.');}
    })));
   }
+  if(!restingPanel)return;
   const locationForm=el('div',null,{class:'btd-entry-form'});
-  const cemetery=field(locationForm,'Cemetery or resting place','text',{maxlength:'200',placeholder:'Cemetery name'});cemetery.value=data.cemetery||'';
-  const details=field(locationForm,'Location details (optional)','textarea',{maxlength:'500',rows:'4',placeholder:'City, state, section, plot or directions'});details.value=data.location_details||'';
+  const savedName=(data.cemetery||'').trim();
+  const cemetery=field(locationForm,'Cemetery or resting place','text',{maxlength:'200',placeholder:'Cemetery name','data-resting-name':''});cemetery.value=savedName;
+  const details=field(locationForm,'Location details (optional)','textarea',{maxlength:'500',rows:'3',placeholder:'City and state','aria-describedby':'btd-location-help'});details.value=data.location_details||'';
+  locationForm.append(el('p','Visitors see everything in Location details when you share the cemetery name. For separate control, enter the street address and plot under Cemetery address and map below.',{id:'btd-location-help',class:'muted'}));
   const visibleLabel=el('label',null,{class:'check'}),visible=el('input',null,{type:'checkbox'});visible.checked=data.resting_public===true;visibleLabel.append(visible,el('span','Show this resting place on the public memorial'));locationForm.append(visibleLabel);
+  visible.setAttribute('data-resting-public','');
+  locationForm.append(el('p','Hiding or renaming the cemetery keeps the saved address, plot and map private until you approve sharing them again.',{class:'btd-help-note'}));
   for(const e of [cemetery,details,visible])e.disabled=!data.editable;
   restingPanel.append(locationForm);
   if(data.editable)restingPanel.append(button('Save resting place',()=>run(async mark=>{
-   if(visible.checked&&!cemetery.value.trim())throw Error('Enter a cemetery or resting place name before publishing.');
-   if(visible.checked&&!confirm('Make these resting place details visible to anyone who opens the public memorial?'))return;
-   const r=await client.rpc('btd_pilot_save_resting',{p_memorial_id:id,p_cemetery:cemetery.value.trim(),p_location:details.value.trim(),p_public:visible.checked,p_confirm:visible.checked});
+   if(!valid(current)||!restingPanel.isConnected)return;
+   const name=cemetery.value.trim(),general=details.value.trim(),share=visible.checked;
+   if(share&&!name)throw Error('Enter a cemetery or resting place name before publishing.');
+   const resetMap=!share||name!==savedName||data.resting_public!==true;
+   const notice='The separate address, plot and map stay private until you approve sharing them again.';
+   if(share&&!confirm('Share “'+name+'” and everything in Location details with anyone who opens this memorial?'+(general?'\n\n'+general:'')+(resetMap?'\n\n'+notice:'')))return;
+   const r=await client.rpc('btd_pilot_save_resting',{p_memorial_id:id,p_cemetery:name,p_location:general,p_public:share,p_confirm:share});
    if(r.error||r.data!==true)throw Error('Could not save the resting place. Please retry.');
-   if(valid(mark)){await showMemorial(id);say(visible.checked?'Resting place saved for public display.':'Resting place saved privately.');}
+   if(valid(mark)){await showMemorial(id);say((share?'Resting place saved for public display.':'Resting place saved privately.')+(resetMap?' '+notice:''));}
   })));
- }catch{if(valid(current)){mediaPanel.append(el('p','Could not load recording publication settings. Your recordings remain unchanged.'));restingPanel.append(el('p','Could not load resting place settings. Please refresh.'));}}
+ }catch{if(valid(current)){mediaPanel.append(el('p','Could not load recording publication settings. Your recordings remain unchanged.'));restingPanel?.append(el('p','Could not load resting place settings. Please refresh.'));}}
 }
 
 /* Verified-email invitations and a separate, least-privilege collaborator workspace. */
@@ -544,7 +812,7 @@ function renderCollabSubmissions(p,items,id,reviewer,refresh,current){
  if(!pending.length)p.append(el('p','No family submissions awaiting review.',{class:'muted'}));
  function rowFor(item){
   const row=el('div',null,{class:'row'});row.append(el('strong',item.title),el('p',(item.kind==='media'?'Photo or recording':item.kind)+' · '+item.state+(item.author?' · '+item.author:''),{class:'muted'}));
-  if(item.date||item.details)row.append(el('p',[item.date,item.details].filter(Boolean).join(' · ')));
+  if(item.date||item.details)row.append(el('p',[displayTypedDate(item.date),item.details].filter(Boolean).join(' · ')));
   if(item.media&&reviewer){const viewer=el('div');renderMediaFiles(viewer,{media:[item.media]},current);row.append(viewer);}
   if(reviewer&&item.state==='pending'){
    const decide=approve=>run(async mark=>{
@@ -585,16 +853,16 @@ async function showCollaborator(id){
  const review=panel(manager?'Family submissions':'Your submissions');renderCollabSubmissions(review,d.submissions||[],id,manager,()=>showCollaborator(id),mark);
  if(manager&&d.story){
   const story=panel('Edit saved life story','Changes are private until the owner publishes them.');
-  const f=formFor(story,'Save life story',async m=>{await collabCall('save_story',{p_mid:id,p_name:n.value.trim(),p_birth:b.value||null,p_death:death.value||null,p_bio:bio.value});if(valid(m)){await showCollaborator(id);say('Private life story saved.');}});
+  const f=formFor(story,'Save life story',async m=>{await collabCall('save_story',{p_mid:id,p_name:n.value.trim(),p_birth:b.value||null,p_death:death?.value||null,p_bio:bio.value});if(valid(m)){await showCollaborator(id);say('Private life story saved.');}});
   const n=field(f.form,'Full name','text',{required:true,maxlength:200});n.value=d.story.name;
-  const b=field(f.form,'Birth date','date');b.value=d.story.birth||'';const death=field(f.form,'Date of passing','date');death.value=d.story.death||'';const bio=field(f.form,'Biography','textarea',{rows:7,maxlength:50000});bio.value=d.story.bio||'';f.submit();
+  const b=field(f.form,'Birth date','date');b.value=d.story.birth||'';const death=d.kind==='living'?null:field(f.form,'Date of passing','date');if(death)death.value=d.story.death||'';const bio=field(f.form,'Biography','textarea',{rows:7,maxlength:50000});bio.value=d.story.bio||'';f.submit();
   for(const [k,heading] of [['timeline','Life timeline'],['family','Family tree'],['memory','Written memories']]){
    const section=panel(heading,'Add or edit private saved entries. Only the owner can remove entries and publish changes.');
    let selected=null;
    const edit=formFor(section,'Save entry',async m=>{await collabCall('save_entry',{p_mid:id,p_id:selected,p_kind:k,p_title:entryTitle.value,p_details:entryDetails.value,p_date:k==='timeline'?(dt.value||null):null});if(valid(m)){await showCollaborator(id);say('Private entry saved.');}});
    const entryTitle=field(edit.form,'Title or name','text',{required:true,maxlength:200});let dt;if(k==='timeline')dt=field(edit.form,'Date','date');const entryDetails=field(edit.form,'Details','textarea',{rows:3,maxlength:10000});edit.submit();
    edit.form.append(button('Cancel editing',()=>{selected=null;edit.form.reset();},'secondary'));
-   for(const e of (d.entries||[]).filter(e=>e.kind===k)){const row=el('div',null,{class:'row'});row.append(el('strong',e.title),el('p',[e.event_date,e.details].filter(Boolean).join(' · ')),button('Edit',()=>{selected=e.id;entryTitle.value=e.title;entryDetails.value=e.details||'';if(dt)dt.value=e.event_date||'';edit.form.scrollIntoView({block:'start',behavior:'smooth'});},'secondary'));section.append(row);}
+   for(const e of (d.entries||[]).filter(e=>e.kind===k)){const row=el('div',null,{class:'row'});row.append(el('strong',e.title),el('p',[displayTypedDate(e.event_date),e.details].filter(Boolean).join(' · ')),button('Edit',()=>{selected=e.id;entryTitle.value=e.title;entryDetails.value=e.details||'';if(dt)dt.value=e.event_date||'';edit.form.scrollIntoView({block:'start',behavior:'smooth'});},'secondary'));section.append(row);}
   }
   const media=panel('Saved photos, videos and recordings');renderMediaFiles(media,{media:d.media||[]},mark);const guardian=panel('Legacy Guardian');loadGuardianPanel(id,guardian,mark,()=>showCollaborator(id));
  }
@@ -606,85 +874,342 @@ function parityPanel(group,title,description){const p=el('section',null,{class:'
 function paritySelect(parent,label,options,value=''){const l=el('label',label),s=el('select');for(const [v,t] of options)s.append(el('option',t,{value:v}));if([...s.options].some(o=>o.value===String(value)))s.value=String(value);l.append(s);parent.append(l);return s;}
 function parityCheck(parent,label,checked=false){const l=el('label',null,{class:'check'}),o=el('input',null,{type:'checkbox'});o.checked=!!checked;l.append(o,el('span',label));parent.append(l);return o;}
 function parityField(parent,label,type,value='',attrs={}){const input=field(parent,label,type,attrs);input.value=value??'';return input;}
-function mediaChoice(d){return [['','No photo'],...(d.media||[]).filter(m=>m.kind==='photo'&&m.type==='image/jpeg').map(m=>[m.id,m.label])];}
-function savedEntryDetails(p,d,id,kind){
- const entries=(d.entries||[]).filter(e=>e.kind===kind);
- if(!entries.length){p.append(el('p','Add and save an entry above first.'));return;}
- const select=paritySelect(p,kind==='family'?'Family member':'Milestone',entries.map(e=>[e.id,e.title]));
- const {form,submit}=formFor(p,'Save advanced '+(kind==='family'?'family details':'milestone details'),async mark=>{
-  await parityCall('save_entry_details',{p_mid:id,p_entry:select.value,p_birth:birth?.value||null,p_death:death?.value||null,p_status:life?.value||'',p_bio:bio?.value||'',p_year:year?.value?Number(year.value):null,p_precision:precision?.value||'unknown',p_photo:photo.value||null,p_include:include.checked});
-  if(valid(mark)){await showMemorial(id);say('Advanced details saved privately. Republish selected content when ready.');}
+function mediaChoice(d){
+ const files=d.media||[],title=selectorTitles(d.selectorOrder||files,files,d.media_details);
+ return [['','No photo'],...files.filter(m=>m.kind==='photo'&&m.type==='image/jpeg').map(m=>[m.id,title(m)])];
+}
+function savedEntryDetails(p,d,id,kind,publication){
+ const family=kind==='family',entries=(d.entries||[]).filter(e=>e.kind===kind);
+ if(!entries.length){p.append(el('p',family?'Save a family member above to add a portrait.':'Add and save an entry above first.'));return;}
+ const mark=epoch;
+ const select=paritySelect(p,family?'Family member':'Milestone',entries.map(e=>[e.id,e.title]));
+ const {form,submit}=formFor(p,family?'Save family details':'Save advanced milestone details',async stamp=>{
+  if(!valid(mark)||!valid(stamp)||!p.isConnected)return;
+  if(missing)throw Error('Choose a replacement or remove the unavailable portrait before saving.');
+  const args={p_mid:id,p_entry:select.value,p_birth:birth?.value||null,p_death:death?.value||null,p_status:life?.value||'',p_bio:bio?.value||'',p_year:year?.value?Number(year.value):null,p_precision:precision?.value||'unknown',p_photo:photo.value||null,p_include:include.checked};
+  const choice=pending;
+  const current=()=>valid(mark)&&valid(stamp)&&p.isConnected&&select.value===args.p_entry&&choice===pending;
+  if(family)args.p_include_portrait=!!(choice||photo.value)&&portraitConsent.checked;
+  // Save only after the owner has reviewed the portrait. Keep the exact upload ID
+  // for a retry if the second, family-specific save has a connection problem.
+  if(choice&&(!choice.file||choice.person!==args.p_entry))throw Error('Wait for the portrait preview or choose a different photo.');
+  const fields=choice?[select,...form.querySelectorAll('input,select,textarea')].map(n=>[n,n.disabled]):[];
+  for(const [n] of fields)n.disabled=true;
+  try{
+   if(choice){
+    if(!choice.uploaded){
+     const upload=await ownerUploadFile(id,choice.file,'photo',message=>{if(current())portraitNote.textContent=message;});
+     if(!current())return;
+     if(upload?.saved!==true||typeof upload.id!=='string'||!upload.id.trim())throw Error('Upload could not be confirmed. Check Photos & Media before trying again.');
+     choice.uploaded=upload.id;
+    }
+    args.p_photo=choice.uploaded;
+    portraitNote.textContent='Photo saved privately. Attaching portrait…';
+   }
+   const result=await parityCall(family?'save_family_details':'save_entry_details',args);
+   if(!current())return;
+   if(family&&result!==true)throw Error('Could not confirm this save. Check your family member details before trying again.');
+  }catch(err){
+   if(!current())return;
+   if(choice)portraitNote.textContent=choice.uploaded?'The photo is in Photos & Media. Tap Save family details again to attach it.':err.message;
+   throw err;
+  }finally{
+   for(const [n,disabled] of fields)n.disabled=disabled;
+  }
+  await showMemorial(id);
+  if(valid(stamp))say(family?'Family details saved privately. Review and publish the family tree when you’re ready.':'Advanced details saved privately. Republish selected content when ready.');
  });
- let birth,death,life,bio,year,precision;
- if(kind==='family'){
+ let birth,death,life,bio,year,precision,photo,portraitConsent,loadPortrait;
+ let missing=false,portraitGallery,pending=null,portraitNote;
+ const saved=()=>(d.entry_details||[]).find(x=>x.entry_id===select.value)||{};
+ if(family){
+  const choices=mediaChoice(d);
+  const files=(d.media||[]).filter(f=>f.kind==='photo'&&f.type==='image/jpeg');
+  const existing=[...root.querySelectorAll('.panel')].map(node=>editorGalleries.get(node)).find(g=>g?.alive());
+  const gallery=existing||privateGallery(p,mark,files,d.media_details||[]);
+  portraitGallery=gallery;
+  const editor=el('div',null,{class:'btd-family-portrait-editor'});
+  form.append(editor);
+  const pick=el('input',null,{type:'file',accept:'image/jpeg,image/png,image/webp,image/heic,image/heif,.jpg,.jpeg,.png,.webp,.heic,.heif',hidden:true,'aria-label':'New portrait photo'});
+  let pickerFor=null;
+  const choose=button('Choose photo from phone',()=>{
+   if(!valid(mark)||!editor.isConnected||busy)return;
+   pickerFor=select.value;pick.value='';pick.click();
+  },'btd-pick-portrait');
+  editor.append(el('h3','Family member portrait'),choose,pick,
+   el('p','Preview a photo before you save. Up to 50 MB. Your original stays on your phone.',{class:'muted'}));
+  photo=paritySelect(editor,'Or use a saved JPEG ('+files.length+')',choices);
+  photo.disabled=!files.length;photo.parentElement.hidden=!files.length;
+  const frame=el('div',null,{class:'btd-family-portrait-preview'});
+  const note=el('p','',{role:'status',class:'btd-family-portrait-note'});
+  const actions=el('div',null,{class:'btd-family-portrait-actions'});
+  editor.append(frame,note,actions);portraitNote=note;
+  portraitConsent=parityCheck(editor,'Include this portrait when I next publish this family member.');
+  const steps=el('details',null,{class:'btd-family-photo-steps'});
+  const list=el('ol');
+  for(const line of [
+   'Choose a portrait, check the portrait box and tap Save family details.',
+   'In Family Tree, tap Manage who appears publicly and check the people you want visitors to see.',
+   'Tap Publish selected family entries and confirm. This shares the portrait beside the person in the family tree.'
+  ])list.append(el('li',line));
+  steps.append(el('summary','How to share a portrait'),list,el('p','For a family portrait only, leave this picture unchecked in Publish & Design.'));
+  const visibility=el('p','',{class:'muted'});
+  editor.append(steps,visibility);
+  const remove=button('Remove portrait',()=>{photo.value='';changePhoto();},'secondary');
+  const reset=button('Undo photo changes',()=>loadPortrait(saved()),'secondary');
+  const retry=button('Retry preview',()=>preview(),'secondary');
+  actions.append(remove,reset,retry);
+  const sharedElsewhere=id=>publication?.published===true&&publication.selected_photo_ids?.includes(id)===true;
+  const approved=e=>!!e.photo_id&&(e.include_portrait??(e.include_details===true&&sharedElsewhere(e.photo_id)));
+  function resetState(){
+   const e=saved();
+   reset.hidden=!pending&&(missing||((e.photo_id||'')===photo.value&&approved(e)===portraitConsent.checked));
+  }
+  let generation=0;
+  const saveControl=()=>[...form.querySelectorAll('button')].find(b=>b.type==='submit');
+  function discard(){
+   generation++;
+   if(pending)URL.revokeObjectURL(pending.url);
+   pending=null;pick.value='';
+   photo.options[0].textContent='No photo';
+   const save=saveControl();if(save)save.disabled=false;
+  }
+  function dispose(){discard();privateViews.delete(dispose);}
+  privateViews.add(dispose);
+  // The family tree accepts JPEG portraits. Convert supported phone images
+  // locally before sending a copy, without changing the source on the device.
+  async function asJPEG(image,file,mime){
+   if(mime==='image/jpeg')return file;
+   const w=image.naturalWidth,h=image.naturalHeight;
+   if(!(w>0&&h>0))throw Error();
+   const ratio=Math.min(1,2048/Math.max(w,h));
+   const canvas=el('canvas');
+   canvas.width=Math.max(1,Math.round(w*ratio));canvas.height=Math.max(1,Math.round(h*ratio));
+   try{
+    const ctx=canvas.getContext('2d');ctx.fillStyle='#fff';ctx.fillRect(0,0,canvas.width,canvas.height);
+    ctx.drawImage(image,0,0,canvas.width,canvas.height);
+    const blob=await new Promise(resolve=>canvas.toBlob(resolve,'image/jpeg',0.92));
+    if(!blob?.size||blob.type!=='image/jpeg')throw Error();
+    return new File([blob],'Family portrait.jpg',{type:'image/jpeg'});
+   }finally{canvas.width=canvas.height=0;}
+  }
+  pick.addEventListener('change',()=>{
+   const file=pick.files?.[0],person=select.value;
+   const wrongPerson=pickerFor!==null&&pickerFor!==person;
+   pick.value='';pickerFor=null;
+   if(!file||wrongPerson||busy||!valid(mark)||!editor.isConnected)return;
+   const mime=(file.type||'').toLowerCase().split(';')[0];
+   const jpeg=mime==='image/jpeg'||((!mime||mime==='application/octet-stream')&&/\.jpe?g$/i.test(file.name));
+   if(!jpeg&&!['image/png','image/webp','image/heic','image/heif'].includes(mime)){
+    note.textContent='Choose a JPG, PNG, WebP or HEIC photo. Your current choice stays the same.';return;
+   }
+   if(!(file.size>0&&file.size<=50*1048576)){
+    note.textContent='Choose a photo up to 50 MB. Your current choice stays the same.';return;
+   }
+   let url;
+   try{url=URL.createObjectURL(file);}catch{note.textContent='Could not open that photo. Try another JPG.';return;}
+   discard();
+   const choice=pending={url,person,file:null,uploaded:null};
+   const active=()=>valid(mark)&&editor.isConnected&&choice===pending&&person===select.value;
+   const name=entries.find(e=>e.id===person)?.title||'this family member';
+   photo.value='';photo.options[0].textContent='New photo from phone';
+   missing=false;portraitConsent.checked=false;portraitConsent.disabled=true;portraitConsent.parentElement.hidden=true;
+   resetState();remove.hidden=false;retry.hidden=true;visibility.hidden=true;frame.hidden=true;
+   const save=saveControl();if(save)save.disabled=true;
+   note.textContent='Preparing a private preview for '+name+'…';
+   const image=el('img',null,{alt:'New portrait preview for '+name});
+   function failed(){
+    if(!active())return;
+    frame.replaceChildren();frame.hidden=true;choice.file=null;
+    note.textContent='Could not open this photo. Choose a JPG or tap Undo photo changes.';
+   }
+   image.onerror=failed;
+   image.onload=async()=>{
+    if(!active())return;
+    try{
+     const ready=await asJPEG(image,file,jpeg?'image/jpeg':mime);
+     if(!active())return;
+     choice.file=ready;frame.hidden=false;if(save)save.disabled=false;
+     portraitConsent.disabled=false;portraitConsent.parentElement.hidden=false;
+     note.textContent='Preview for '+name+'. Tap Save family details below to save this '+(jpeg?'photo':'JPEG copy')+' privately.';
+     visibility.hidden=false;visibility.textContent='A copy stays in your private Photos & Media. Sharing a portrait in Family Tree leaves the gallery and header unchanged.';
+    }catch{failed();}
+   };
+   frame.replaceChildren(image);image.src=url;
+  });
+  async function preview(){
+   const token=++generation;
+   const item=files.find(f=>f.id===photo.value);
+   const active=()=>token===generation&&valid(mark)&&editor.isConnected&&gallery.alive();
+   frame.replaceChildren();frame.hidden=true;retry.hidden=true;resetState();
+   remove.hidden=!item&&!missing;
+   portraitConsent.parentElement.hidden=!item;
+   portraitConsent.disabled=!item;
+   visibility.hidden=!item;
+   const entry=saved();
+   const legacy=entry.photo_id===photo.value&&entry.include_portrait==null&&entry.include_details===true;
+   visibility.textContent=(legacy?'For this older portrait, check the portrait box and tap Save family details again to allow family-only sharing. ':'')+(sharedElsewhere(photo.value)?
+    'This photo is also shared through Publish & Design. To keep it in the family tree only, uncheck it there and publish those changes. Check your header before confirming.':
+    'Publish this portrait in Family Tree. Keep it unchecked in Publish & Design to leave it out of the gallery and header.');
+   if(missing){note.textContent='The saved portrait is unavailable. Replace it or remove it before saving.';return;}
+   if(!item){note.textContent=saved().photo_id?'Save family details to remove this portrait. Your original photo stays in Photos & Media.':'No portrait selected.';return;}
+   note.textContent='Loading private preview…';
+   const url=await gallery.fetchItem(item);
+   if(!active())return;
+   function failed(){
+    if(!active())return;
+    frame.replaceChildren();frame.hidden=true;retry.hidden=false;
+    note.textContent='Could not preview this photo. Try again or choose a different photo.';
+   }
+   if(!url){failed();return;}
+   const name=entries.find(e=>e.id===select.value)?.title||'this family member';
+   const image=el('img',null,{alt:'Portrait preview for '+name});
+   image.onerror=failed;
+   image.onload=()=>{if(active()){note.textContent='Private preview for '+name;frame.hidden=false;}};
+   frame.append(image);image.src=url;
+  }
+  function changePhoto(){
+   discard();missing=false;portraitConsent.checked=false;preview();
+  }
+  loadPortrait=e=>{
+   discard();
+   missing=!!e.photo_id&&!files.some(f=>f.id===e.photo_id);
+   photo.value=missing?'':e.photo_id||'';
+   portraitConsent.checked=!missing&&approved(e);
+   preview();
+  };
+  photo.addEventListener('change',changePhoto);
+  portraitConsent.addEventListener('change',resetState);
   birth=parityField(form,'Date of birth (optional)','date');death=parityField(form,'Date of passing (optional)','date');
   life=paritySelect(form,'Life status',[['','Not provided'],['living','Living'],['deceased','Deceased'],['unknown','Unknown']]);
   bio=parityField(form,'Biography / special memories (optional)','textarea','',{rows:4,maxlength:5000});
  }else{
   precision=paritySelect(form,'Date precision',[['exact','Exact date from milestone'],['year','Year only'],['unknown','Date unknown']]);
   year=parityField(form,'Year (for a year-only milestone)','number','',{min:1,max:9999,step:1});
+  photo=paritySelect(form,'Milestone photo (JPEG from saved photos)',mediaChoice(d));
  }
- const photo=paritySelect(form,kind==='family'?'Family member portrait (JPEG from saved photos)':'Milestone photo (JPEG from saved photos)',mediaChoice(d));
- const include=parityCheck(form,'Include these extra details when I next publish this selected family member or timeline. A linked portrait or milestone photo must also be selected for public sharing.');
- function sync(){const e=(d.entry_details||[]).find(x=>x.entry_id===select.value)||{};if(birth){birth.value=e.birth_date||'';death.value=e.death_date||'';life.value=e.life_status||'';bio.value=e.biography||'';}if(year){year.value=e.event_year||'';precision.value=e.date_precision||'exact';}photo.value=e.photo_id||'';include.checked=!!e.include_details;}
- select.addEventListener('change',sync);sync();submit();
+ const include=parityCheck(form,family?'Include dates, life status and biography when I next publish this family member.':'Include these extra details when I next publish this timeline. A linked milestone photo must also be selected for public sharing.');
+ function sync(){
+  const e=saved();
+  include.checked=!!e.include_details;
+  if(family){birth.value=e.birth_date||'';death.value=e.death_date||'';life.value=e.life_status||'';bio.value=e.biography||'';loadPortrait(e);}
+  else{year.value=e.event_year||'';precision.value=e.date_precision||'exact';photo.value=e.photo_id||'';}
+ }
+ select.addEventListener('change',sync);sync();submit();return portraitGallery;
 }
-// Both owner dialogs use the already authorized draft. Public views have a separate data source.
-function privateFamilyPreview(dialog,d,saved,mark){
- const people=(d.entries||saved.entries||[]).filter(e=>e.kind==='family').map(e=>({id:e.id,name:e.title,relationship:e.details||''}));
- const names=new Map(people.map(e=>[e.id,e.name]));
- const links=(d.family_links||[]).filter(l=>l&&names.has(l.member_id)&&names.has(l.related_id)&&l.member_id!==l.related_id)
-  .map(({member_id,related_id,relationship,note})=>({member_id,related_id,relationship,note}));
- const panel=el('div');
- dialog.append(el('p','Private draft · All saved family members and connections appear here, including unpublished ones.',{class:'btd-help-note'}),panel);
- function familyList(){
-  panel.replaceChildren();
-  if(!people.length)panel.append(el('p','No family members saved yet.'));
-  const rows=new Map();
-  for(const person of people){
-   const row=el('div',null,{class:'row'});
-   row.append(el('strong',person.name),el('p',person.relationship));
-   rows.set(person.id,row);
-   panel.append(row);
-  }
-  for(const l of links){
-   const label=l.relationship==='other'?'Related to':l.relationship[0].toUpperCase()+l.relationship.slice(1)+' of';
-   rows.get(l.member_id).append(el('p',label+' '+names.get(l.related_id)));
-  }
+// Private owner suggestions only. The caller must ask before saving any label.
+function familySuggestions(entries,links){
+ const result=new Map(),people=new Map();
+ const up=['','Parent','Grandparent','Great-grandparent','Great-great-grandparent'];
+ const down=['','Child','Grandchild','Great-grandchild','Great-great-grandchild'];
+ const normalize=value=>String(value??'').trim().toLowerCase().replace(/[ _-]+/g,'');
+ const relation=new Map();
+ for(let n=1;n<=4;n++){
+  relation.set(normalize(up[n]),-n);relation.set(normalize(down[n]),n);
  }
- let mounted=false;
- return ()=>{
-  if(!valid(mark)||!dialog.isConnected||dialog.open)return;
-  if(typeof dialog.showModal==='function')dialog.showModal();else dialog.open=true;
-  if(!mounted){
-   familyList();
-   if(people.length&&window.BTDLivingOak?.mount){
-    const subject={name:saved.full_name,birth_date:saved.birth_date,death_date:saved.death_date};
-    try{mounted=!!window.BTDLivingOak.mount({panel,subject,people,links,privateDraft:true});}
-    catch{/* Keep the saved list available if the visual preview cannot open. */}
-    if(!mounted)familyList();
+ const anchors=new Map(relation);
+ for(const [name,n] of relation){
+  const variants=n<0?['mother','father','mom','dad']:['son','daughter'];
+  for(const word of variants)anchors.set(name.replace(/(parent|child)$/,word),n);
+ }
+ for(const e of entries||[]){
+  if(e?.kind!=='family'||!e.id)continue;
+  if(people.has(e.id))return result;
+  const detail=String(e.details??'').trim();
+  people.set(e.id,{id:e.id,name:String(e.title||'').trim(),blank:!detail,anchor:anchors.get(normalize(detail)),edges:[],lateral:new Set()});
+ }
+ for(const link of links||[]){
+  const a=people.get(link?.member_id),b=people.get(link?.related_id);
+  const step=relation.get(normalize(link?.relationship));
+  if(!a||!b)continue;
+  if(!step){
+   if(['spouse','partner','sibling'].includes(link.relationship)){
+    a.lateral.add(b);b.lateral.add(a);
+   }
+   continue;
+  }
+  // When A is a parent of B, B is one generation further down.
+  a.edges.push([b,-step]);b.edges.push([a,step]);
+ }
+ // Check each line of descent for inconsistent generations, cycles
+ // or conflicting saved labels. Two linear passes avoid enumerating paths.
+ for(const start of people.values()){
+  if(start.offset!==undefined)continue;
+  const component=[start],queue=[];
+  let origin,conflict=false;
+  start.offset=0;
+  for(const person of component){
+   if(person.anchor){
+    const expected=person.anchor-person.offset;
+    if(origin!==undefined&&origin!==expected)conflict=true;
+    origin=expected;queue.push(person);person.reached=true;
+   }
+   for(const [other,step] of person.edges){
+    if(person.lateral.has(other))conflict=true;
+    const offset=person.offset+step;
+    if(other.offset===undefined){other.offset=offset;component.push(other);}
+    else if(other.offset!==offset)conflict=true;
    }
   }
-  dialog.scrollTop=0;
- };
-}
-function advancedFamilyLinks(p,d,id,mark,saved){
- const people=(d.entries||[]).filter(e=>e.kind==='family'),names=new Map(people.map(e=>[e.id,e.title]));
- if(people.length){
-  const dialog=el('dialog',null,{class:'btd-tree-dialog','aria-label':'Family relationship viewer'});
-  dialog.append(el('h2','Family tree connections'),button('Close',()=>dialog.close(),'secondary'));
-  const open=privateFamilyPreview(dialog,d,saved,mark);
-  dialog.append(button('Close family tree',()=>dialog.close(),'secondary'));
-  p.append(button('View family connections full screen',open,'secondary'),dialog);
+  if(conflict||!queue.length)continue;
+  // Only walk *away* from the subject. A parent's other children and a
+  // child's other parents cannot be classified by generation alone.
+  for(const person of queue){
+   const depth=origin+person.offset;
+   for(const [other,step] of person.edges){
+    if(depth*step<=0||other.reached||!other.blank)continue;
+    const label=(depth>0?down:up)[Math.abs(depth+step)];
+    if(!label||!person.name)continue;
+    other.reached=true;queue.push(other);
+    result.set(other.id,{label,via:person.name});
+   }
+  }
  }
+ return result;
+}
+
+function displayFamilySuggestions(p,d,id,mark,subject){
+ const hints=familySuggestions(d.entries,d.family_links);
+ if(!hints.size)return;
+ const area=el('section',null,{class:'btd-family-suggestions'});
+ area.append(el('h3','Suggested relationships to '+(subject||'the person this keepsake honors')),
+  el('p','Review each suggestion. Saving adds it to your private tree. Publish separately when you’re ready.'));
+ for(const person of d.entries){
+  const hint=hints.get(person.id);if(!hint)continue;
+  const row=el('div',null,{class:'btd-family-suggestion'});
+  row.append(el('strong',person.title),el('p','Based on the connection to '+hint.via+'.'));
+  row.append(button('Save as '+hint.label,()=>run(async stamp=>{
+   const current=()=>valid(mark)&&valid(stamp)&&p.isConnected;
+   if(!current())return;
+   const latest=await parityCall('owner',{p_mid:id});
+   if(!current())return;
+   const entry=latest?.entries?.find(e=>e.id===person.id&&e.kind==='family');
+   const check=familySuggestions(latest?.entries,latest?.family_links).get(person.id);
+   if(!latest?.editable||!entry||entry.title!==person.title||check?.label!==hint.label||check.via!==hint.via)
+    throw Error('The family tree changed. Reopen it to check the current relationships.');
+   const result=await rpc('save_entry',{p_memorial:id,p_kind:'family',p_id:entry.id,p_title:entry.title,p_details:hint.label,p_event_date:null});
+   if(!current())return;
+   if(result?.saved!==true)throw Error('Could not confirm this suggestion. Review the saved family member before trying again.');
+   await showMemorial(id);
+   if(valid(stamp))say('Relationship saved privately. Use Manage who appears publicly to share the change.');
+  }),'secondary'));
+  area.append(row);
+ }
+ p.append(area);
+}
+function advancedFamilyLinks(p,d,id,mark,subject,gallery,saved={full_name:subject}){
+ const people=(d.entries||[]).filter(e=>e.kind==='family'),names=new Map(people.map(e=>[e.id,e.title]));
  if(people.length<2){p.append(el('p','Add at least two family members to connect them.'));return;}
+ const options=people.map(e=>[e.id,e.title]);const relations=[['parent','Parent of'],['child','Child of'],['spouse','Spouse of'],['partner','Partner of'],['sibling','Sibling of'],['grandparent','Grandparent of'],['grandchild','Grandchild of'],
+  ['great-grandparent','Great-grandparent of'],['great-grandchild','Great-grandchild of'],
+  ['great-great-grandparent','Great-great-grandparent of'],['great-great-grandchild','Great-great-grandchild of'],['other','Related to']];
  p.append(el('p','Choose the parent first, then “Parent of”, then their child. To share the connection, check “Include connection” before saving. Under “Manage who appears publicly”, select both people and everyone else you want visible. Choose “Publish selected family entries”.',{class:'btd-help-note'}));
- const options=people.map(e=>[e.id,e.title]);const relations=[['parent','Parent of'],['child','Child of'],['spouse','Spouse of'],['partner','Partner of'],['sibling','Sibling of'],['grandparent','Grandparent of'],['grandchild','Grandchild of'],['other','Related to']];
+ displayFamilySuggestions(p,d,id,mark,subject);
  let linkId=null;
  const {form,submit}=formFor(p,'Save family connection',async stamp=>{
   if(person.value===related.value)throw Error('Choose two different people.');
   await parityCall('save_link',{p_mid:id,p_id:linkId,p_member:person.value,p_related:related.value,p_relation:relation.value,p_note:note.value,p_share:share.checked});
-  if(valid(stamp)){await showMemorial(id);say('Family connection saved. Publish selected family members to update the public tree.');}
+  if(valid(stamp)){await showMemorial(id);say('Family connection saved. Check Connected Family Tree for suggestions. Publish separately when ready.');}
  });
  const person=paritySelect(form,'First family member',options);const relation=paritySelect(form,'Relationship',relations);const related=paritySelect(form,'Second family member',options,people[1].id);
  const note=parityField(form,'Relationship note (optional)','text','',{maxlength:300});const share=parityCheck(form,'Include connection next time both people are selected and published.');
@@ -692,31 +1217,84 @@ function advancedFamilyLinks(p,d,id,mark,saved){
  const list=el('div',null,{class:'btd-connected-tree'});p.append(list);
  const labelFor=r=>relations.find(x=>x[0]===r)?.[1]||r;
  for(const l of d.family_links||[]){const row=el('div',null,{class:'btd-family-connection row'});row.append(el('strong',names.get(l.member_id)||'Family member'),el('span',labelFor(l.relationship),{class:'btd-family-edge'}),el('strong',names.get(l.related_id)||'Family member'));if(l.note)row.append(el('p',l.note));row.append(button('Edit connection',()=>{linkId=l.id;person.value=l.member_id;related.value=l.related_id;relation.value=l.relationship;note.value=l.note||'';share.checked=l.share_link;form.scrollIntoView({block:'start',behavior:'smooth'});},'secondary'),button('Remove connection',()=>run(async stamp=>{if(!confirm('Remove this relationship? Family member records remain saved.'))return;await parityCall('remove_link',{p_mid:id,p_id:l.id});if(valid(stamp)){await showMemorial(id);say('Connection removed privately. Republish to update the public tree.');}}),'secondary'));list.append(row);}
- if(!(d.family_links||[]).length)list.append(el('p','No explicit connections yet. The saved relationships to your loved one remain intact.'));
+ if(!(d.family_links||[]).length)list.append(el('p','No connections yet. Your saved family members are still here.'));
+ const dialog=el('dialog',null,{class:'btd-tree-dialog','aria-label':'Family relationship viewer'});p.append(dialog);
+ dialog.append(el('h2','Family tree connections'),button('Close',()=>dialog.close(),'secondary'));
+ const tree=draftFamilyTree(dialog,d,saved,people);
+ for(const person of people){
+  const row=el('div',null,{class:'row'});
+  row.append(el('strong',person.title),el('p',person.details||''));tree.panel.append(row);
+ }
+ const display=el('div',null,{class:'btd-connected-tree'});tree.panel.append(display);
+ const faces=new Map(),media=new Map((d.media||[]).filter(f=>f.kind==='photo'&&f.type==='image/jpeg').map(f=>[f.id,f]));
+ const portraits=new Map((d.entry_details||[]).map(e=>[e.entry_id,media.get(e.photo_id)]));
+ function node(key){
+  const item=el('strong',names.get(key)||'Family member'),photo=portraits.get(key);
+  if(photo){if(!faces.has(photo))faces.set(photo,[]);faces.get(photo).push(item);}
+  return item;
+ }
+ for(const l of d.family_links||[]){
+  const r=el('div',null,{class:'btd-family-connection'});
+  r.append(node(l.member_id),el('span',labelFor(l.relationship),{class:'btd-family-edge'}),node(l.related_id));
+  display.append(r);
+ }
+ if(!display.children.length)display.append(el('p','Save a family connection to see it here.'));
+ dialog.append(button('Close family tree',()=>dialog.close(),'secondary'));
+ p.append(button('View family connections full screen',async()=>{
+  if(!valid(mark)||!dialog.isConnected||dialog.open)return;
+  if(typeof dialog.showModal==='function')dialog.showModal();else dialog.open=true;
+  tree.mount();dialog.scrollTop=0;
+  if(!gallery)return;
+  for(const [photo,nodes] of faces){
+   const active=()=>valid(mark)&&dialog.isConnected&&dialog.open&&gallery.alive();
+   if(!active())return;
+   const url=await gallery.fetchItem(photo);
+   if(!active())return;
+   if(!url)continue;
+   for(const label of nodes){
+    if(label.querySelector('img'))continue;
+    const image=el('img',null,{alt:'',class:'btd-family-face'});image.onerror=()=>image.remove();image.src=url;label.prepend(image);
+   }
+  }
+ },'secondary'));
 }
 function advancedMedia(p,d,id,pub,extras){
  const files=d.media||[];if(!files.length){p.append(el('p','Upload a photo, video or recording first.'));return;}
- const pick=paritySelect(p,'Choose saved file',files.map(m=>[m.id,m.label]));
+ const fileTitle=selectorTitles(d.selectorOrder||files,files,d.media_details);
+ const pick=paritySelect(p,'Choose a photo, video or recording',files.map(m=>[m.id,fileTitle(m)]));
  const {form,submit}=formFor(p,'Save title, caption and date',async mark=>{await parityCall('save_media',{p_mid:id,p_media:pick.value,p_title:title.value,p_caption:caption.value,p_date:date.value||null});if(valid(mark)){await showMemorial(id);say('Media details saved privately. Select captions to publish them.');}});
  const title=parityField(form,'Display title','text','',{maxlength:200}),caption=parityField(form,'Caption / memory description','textarea','',{rows:4,maxlength:2000}),date=parityField(form,'Memory date','date');
  function sync(){const m=(d.media_details||[]).find(m=>m.media_id===pick.value)||{};title.value=m.title||'';caption.value=m.caption||'';date.value=m.memory_date||'';}pick.addEventListener('change',sync);sync();submit();
  p.append(el('h3','Publish selected captions'),el('p','Only files already selected for public sharing are eligible. Review each caption for private information before publishing.'));
  const authorized=new Set([...(pub?.selected_photo_ids||[]),...(extras?.media_ids||[])]), selected=new Set((d.public_meta?.media||[]).map(m=>m.id)),checks=[];
- for(const m of d.media_details||[]){if(!authorized.has(m.media_id))continue;const file=files.find(x=>x.id===m.media_id);checks.push({id:m.media_id,box:parityCheck(p,(m.title||file?.label||'Media')+(m.caption?' — '+m.caption.slice(0,100):''),selected.has(m.media_id))});}
+ for(const m of d.media_details||[]){if(!authorized.has(m.media_id))continue;const file=files.find(x=>x.id===m.media_id);checks.push({id:m.media_id,box:parityCheck(p,(file?fileTitle(file):m.title||'Saved memory')+(m.caption?' — '+m.caption.slice(0,100):''),selected.has(m.media_id))});}
  if(!checks.length)p.append(el('p','No captions are saved for media currently selected for public sharing.'));
  p.append(button('Publish selected captions',()=>run(async mark=>{const ids=checks.filter(x=>x.box.checked).map(x=>x.id);if(!confirm('Publish the selected media titles, dates and captions? Unselected captions remain private.'))return;await parityCall('publish_media_metadata',{p_mid:id,p_ids:ids,p_confirm:true});if(valid(mark)){await showMemorial(id);say('Selected media captions updated.');}})));
 }
 function advancedResting(p,d,id,extras){
  const r=d.resting||{};
+ const savedName=(extras?.cemetery||'').trim();
+ const publicPlace=extras?.resting_public===true&&!!savedName;
  const {form,submit}=formFor(p,'Save address and map details',async mark=>{
+  if(!form.isConnected)return;
   if((lat.value==='')!==(lon.value===''))throw Error('Provide both latitude and longitude, or leave both blank.');
-  if(visible.checked&&!extras?.resting_public)throw Error('First save the main cemetery as public above.');
-  if(visible.checked&&!confirm('Share this cemetery address, plot and map coordinates publicly?'))return;
-  await parityCall('save_resting',{p_mid:id,p_address:address.value,p_plot:plot.value,p_lat:lat.value===''?null:Number(lat.value),p_lon:lon.value===''?null:Number(lon.value),p_visible:visible.checked,p_confirm:visible.checked});
-  if(valid(mark)){await showMemorial(id);say('Cemetery address and map details saved.');}
+  const share=visible.checked;
+  if(share){
+   if(!publicPlace)throw Error('First save the main cemetery as public above.');
+   // The two panels load independently. Confirm only the saved name still shown on this screen.
+   const section=p.closest('[data-section="resting"]');
+   const name=section?.querySelector('[data-resting-name]'),shown=section?.querySelector('[data-resting-public]');
+   if(!name||!shown||name.disabled||shown.disabled)throw Error('The resting place is unavailable. Refresh and try again.');
+   if(name.value.trim()!==savedName||!shown.checked)throw Error('Save the resting place above first. Then review the address, plot and map for the saved cemetery.');
+   const summary=[address.value.trim(),plot.value.trim(),lat.value?lat.value+', '+lon.value:''].filter(Boolean).join('\n');
+   if(!confirm('Share the address, plot and map coordinates for “'+savedName+'” with anyone who opens this memorial?'+(summary?'\n\n'+summary:'')))return;
+  }
+  const saved=await parityCall('save_resting_for_place',{p_mid:id,p_address:address.value,p_plot:plot.value,p_lat:lat.value===''?null:Number(lat.value),p_lon:lon.value===''?null:Number(lon.value),p_visible:share,p_confirm:share,p_expected_cemetery:savedName});
+  if(saved!==true)throw Error('Could not save the address and map details. Please retry.');
+  if(valid(mark)){await showMemorial(id);say(share?'Address and map details shared for “'+savedName+'”.':'Address and map details saved privately.');}
  });
  const address=parityField(form,'Cemetery street address','text',r.address,{maxlength:300}),plot=parityField(form,'Section / lot / burial plot','text',r.plot,{maxlength:200}),lat=parityField(form,'Latitude (optional)','number',r.latitude,{min:-90,max:90,step:'any'}),lon=parityField(form,'Longitude (optional)','number',r.longitude,{min:-180,max:180,step:'any'});
- const visible=parityCheck(form,'Share the address, plot and map coordinates on the public memorial',r.visible);submit();const preview=el('a','Preview map location',{target:'_blank',rel:'noopener noreferrer'});function link(){const q=lat.value&&lon.value?lat.value+','+lon.value:address.value.trim();preview.hidden=!q;if(q)preview.href='https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(q);}for(const x of [address,lat,lon])x.addEventListener('input',link);link();form.append(preview);
+ const visible=parityCheck(form,'Share the address, plot and map coordinates on the public memorial',publicPlace&&r.visible===true);submit();const preview=el('a','Preview map location',{target:'_blank',rel:'noopener noreferrer'});function link(){const q=lat.value&&lon.value?lat.value+','+lon.value:address.value.trim();preview.hidden=!q;if(q)preview.href='https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(q);}for(const x of [address,lat,lon])x.addEventListener('input',link);link();form.append(preview);
 }
 async function loadNoticePanel(id,p,current){
  try{
@@ -725,7 +1303,8 @@ async function loadNoticePanel(id,p,current){
  const {form,submit}=formFor(p,'Save notification preferences',async mark=>{
  await parityCall('notification_prefs',{p_mid:id,p_birthday:birthday.checked,p_remembrance:anniversary.checked,p_family:family.checked,p_push:push.checked,p_timezone:tz.value.trim()});if(valid(mark)){await showMemorial(id);say('Notification preferences saved. Phone delivery requires enabling this device in Phone notifications.');}
  });
- const birthday=parityCheck(form,'Birthday remembrance each year',pref.birthday),anniversary=parityCheck(form,'Remembrance anniversary each year',pref.remembrance),family=parityCheck(form,'Family invitation and contribution activity',pref.family),push=parityCheck(form,'Also deliver these reminders to my enabled phone(s)',pref.send_push);
+ const birthday=parityCheck(form,isLiving(id)?'Annual birthday reminder':'Birthday remembrance each year',pref.birthday),anniversary=parityCheck(form,'Remembrance anniversary each year',pref.remembrance),family=parityCheck(form,'Family invitation and contribution activity',pref.family),push=parityCheck(form,'Also deliver these reminders to my enabled phone(s)',pref.send_push);
+ if(isLiving(id))anniversary.parentElement.remove();
  const tz=parityField(form,'Time zone (IANA name)','text',pref.timezone||Intl.DateTimeFormat().resolvedOptions().timeZone||'America/Chicago',{required:true,maxlength:100});form.append(el('p','February 29 anniversaries are observed on February 28 in non-leap years. You can turn reminders off at any time.',{class:'muted'}));submit();
  p.append(el('h3','Activity inbox'));if(!d.items?.length)p.append(el('p','No new activity yet. Existing recent tributes are shown above.'));
  if(d.unread)p.append(button('Mark all as read',()=>run(async mark=>{await parityCall('read_notice',{p_mid:id,p_id:null});if(valid(mark))await showMemorial(id); }),'secondary'));
@@ -766,34 +1345,468 @@ async function downloadMemorialArchive(id,d,mark){
  const end=zipRecord(22);end.u32(0,0x06054b50);end.u16(8,count);end.u16(10,count);end.u32(12,centralLen);end.u32(16,pos);
  if(!valid(mark))return;const zip=new Blob([...parts,...central,end.a],{type:'application/zip'}),url=URL.createObjectURL(zip);const a=el('a',null,{href:url,download:'Beyond-the-Dates-'+saved.full_name.replace(/[^a-z0-9 -]/gi,'').replace(/ +/g,'-').slice(0,80)+'-memorial.zip'});document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);say('Memorial archive prepared. Keep the downloaded ZIP somewhere safe.');
 }
-function previewPrivateMemorial(overview,d,saved,current){
- const dlg=el('dialog',null,{class:'btd-tree-dialog btd-private-preview','aria-label':'Private memorial preview'});overview.append(dlg);
- dlg.append(el('p','Private preview · Your saved draft',{class:'btd-help-note'}),button('Close',()=>dlg.close(),'secondary'),el('h2',saved.full_name),el('p',[saved.birth_date,saved.death_date].filter(Boolean).join(' – ')),el('h3','Life Story'),el('p',saved.biography||'No life story saved yet.'));
- let open;
- for(const [kind,label] of [['timeline','Life Timeline'],['family','Family Tree'],['memory','Written Memories (private)']]){
-  dlg.append(el('h3',label));
-  if(kind==='family'){open=privateFamilyPreview(dlg,d,saved,current);continue;}
-  for(const e of (saved.entries||[]).filter(x=>x.kind===kind)){dlg.append(el('strong',e.title),el('p',[e.event_date,e.details].filter(Boolean).join(' · ')));}
+function previewPrivateMemorial(overview,d,saved,current,pub={},extras={},activity={}){
+ const living=isLiving(saved.id),label=living?'Preview My Living Legacy':'Preview My Memorial';
+ const launch=()=>button(label,open,'btd-preview-launch');
+ overview.prepend(launch());
+ root.querySelector('.btd-owner-head')?.querySelector('.actions')?.prepend(launch());
+ function open(){
+  if(!valid(current)||!overview.isConnected||root.querySelector('.btd-private-preview'))return;
+  const dlg=el('dialog',null,{class:'btd-private-preview','aria-label':living?'Private Living Legacy preview':'Private memorial preview'});
+  if(!dlg.showModal){say('Please open this dashboard in Safari or Chrome to preview your keepsake.');return;}
+  const design=d.design||{},files=saved.media||[],entries=saved.entries||[];
+  // Preview ordinary drafts, but keep a family portrait on its own card
+  // unless the owner has selected it separately for the gallery.
+  const portraits=familyPortraitIds(entries,d.entry_details);
+  const selected=new Set(design.show_gallery===false?[]:pub.selected_photo_ids||[]);
+  const galleryPhotos=files.filter(m=>m.kind==='photo'&&(!portraits.has(m.id)||selected.has(m.id)));
+  const gallery=privateGallery(dlg,current,files,d.media_details||[],true,galleryPhotos);
+  const bar=el('div',null,{class:'btd-preview-bar'}),barCopy=el('div');
+  barCopy.append(el('strong','Private preview'),el('small','Includes unpublished memories'));
+  bar.append(barCopy,button('Close preview',()=>dlg.close(),'secondary'));
+  const page=el('div',null,{class:'btd-preview-page'});
+  const cover=el('section',null,{class:'btd-draft-cover'+(pub.theme==='navy_red'?' navy-red':'')});
+  const title=el('h2',saved.full_name,{tabindex:'-1',autofocus:''});
+  const portrait=files.find(m=>m.kind==='photo'&&m.id&&m.id===pub.cover_photo_id);
+  const background=files.find(m=>m.kind==='photo'&&m.id&&m.id===design.background_id);
+  const frame=el('div',null,{class:'btd-draft-portrait'});
+  if(portrait)cover.append(frame);
+  cover.append(el('p',living?'Living Legacy':'In loving memory',{class:'btd-kicker'}),title);
+  const dates=[saved.birth_date,living?null:saved.death_date].filter(Boolean).map(keepsakeDate).join(' – ');
+  if(dates)cover.append(el('p',dates,{class:'btd-draft-dates'}));
+  if(design.tribute)cover.append(el('p',design.tribute,{class:'btd-draft-tribute'}));
+  const nav=el('nav',null,{class:'btd-draft-nav','aria-label':'Keepsake sections'});
+  const content=el('div',null,{class:'btd-draft-content'});
+  page.append(cover,nav,content);dlg.append(bar,page);
+  function go(section){
+   const head=section.querySelector('h3');head.focus({preventScroll:true});
+   dlg.scrollTop+=section.getBoundingClientRect().top-bar.getBoundingClientRect().bottom-12;
+  }
+  function panelFor(text,icon){
+   const section=el('section',null,{class:'btd-draft-panel'}),jump=button('',()=>go(section),'secondary');
+   const symbol=el('span',null,{'aria-hidden':'true'});symbol.innerHTML=draftIcons[text]||OWNER_SECTION_ICONS[icon]||'';
+   jump.append(symbol,el('span',text));nav.append(jump);
+   section.append(el('h3',text,{tabindex:'-1'}));content.append(section);return section;
+  }
+  const story=saved.biography?.trim();
+  if(story){
+   const section=panelFor('Life Story','story'),body=el('p',story,{class:'btd-draft-story'});section.append(body);
+   const first=story.split(/\n\s*\n/).slice(0,2).join('\n\n');
+   if(story.length>650||first.length<story.length&&story.split(/\n\s*\n/).length>2){
+    const sample=first.length>650?first.slice(0,first.lastIndexOf(' ',500)>0?first.lastIndexOf(' ',500):500)+'…':first;
+    let expanded=false;body.textContent=sample;
+    const more=button('Read More',()=>{expanded=!expanded;body.textContent=expanded?story:sample;more.textContent=expanded?'Read Less':'Read More';more.setAttribute('aria-expanded',String(expanded));if(!expanded)go(section);});
+    more.setAttribute('aria-expanded','false');section.append(more);
+   }
+  }
+  let familyTree;
+  function entrySection(kind,text){
+   const list=entries.filter(e=>e.kind===kind);if(!list.length)return;
+   const section=panelFor(text,kind);
+   if(kind==='family')familyTree=draftFamilyTree(section,d,saved,list);
+   const target=kind==='family'?familyTree.panel:section;
+   for(const e of list){
+    const extra=(d.entry_details||[]).find(x=>x.entry_id===e.id)||{};
+    const row=el('article',null,{class:'btd-draft-entry'});
+    const date=extra.date_precision==='year'?extra.event_year:keepsakeDate(e.event_date);
+    if(date)row.append(el('small',date));row.append(el('h4',e.title));
+    if(e.details)row.append(el('p',e.details));
+    if(kind==='family'&&extra.biography)row.append(el('p',extra.biography));
+    const photo=files.find(m=>m.kind==='photo'&&m.id&&m.id===extra.photo_id);if(photo)row.append(gallery.card(photo));
+    target.append(row);
+   }
+  }
+  entrySection('timeline','Life Timeline');
+  for(const [kind,text] of [['photo','Photographs'],['video','Videos'],['audio','Voice Recordings']]){
+   const group=kind==='photo'?galleryPhotos:files.filter(m=>m.kind===kind);if(!group.length)continue;
+   const section=panelFor(text,'media'),grid=el('div',null,{class:kind==='photo'?'btd-draft-photos':'btd-draft-recordings'});
+   for(const m of group)grid.append(gallery.card(m));
+   if(kind==='photo')section.append(el('p','Tap a photograph to enlarge it.',{class:'btd-photo-hint'}));
+   section.append(grid);
+  }
+  entrySection('family','Family Tree');
+  if(!living&&extras.cemetery){
+   const resting=panelFor('Final Resting Place','resting');resting.append(el('h4',extras.cemetery));
+   for(const line of [extras.location_details,d.resting?.address,d.resting?.plot])if(line)resting.append(el('p',line));
+  }
+  entrySection('memory','Written Memories');
+  const actions=el('div',null,{class:'btd-draft-actions'});
+  if(activity.candles_enabled){
+   const section=panelFor('Light a Candle','tributes');
+   section.append(el('p','Visitors can light a candle here when you share your keepsake. No candles are sent from this preview.'));
+   actions.append(button('Light a Candle',()=>go(section)));
+  }
+  if(activity.memories_enabled){
+   const section=panelFor('Leave a Memory','tributes');
+   for(const m of activity.memories||[])if(m.status==='approved')section.append(el('h4',m.display_name||'Anonymous'),el('p',m.body));
+   section.append(el('p','Visitors can send you a memory to review. Only memories you approve appear to others.'));
+   actions.append(button('Share a Memory',()=>go(section)));
+  }
+  if(actions.children.length)cover.append(actions);
+  if(!nav.children.length)content.append(el('p','Your story and photographs will appear here as you save them.'));
+  page.append(el('p','Every life is more than the dates.',{class:'btd-draft-signature'}),button('Back to dashboard',()=>{dlg.close();dashboardTop(current);},'secondary'));
+  const observer=new MutationObserver(()=>{if(!overview.isConnected||!dlg.isConnected)dispose();});
+  function dispose(){
+   observer.disconnect();window.removeEventListener('pagehide',dispose);gallery.dispose();
+   if(dlg.open)dlg.close();dlg.remove();
+  }
+  dlg.addEventListener('close',dispose,{once:true});window.addEventListener('pagehide',dispose);
+  root.append(dlg);observer.observe(root,{childList:true,subtree:true});
+  dlg.showModal();title.focus({preventScroll:true});dlg.scrollTop=0;
+  familyTree?.mount();
+  requestAnimationFrame(()=>{if(gallery.alive()&&document.activeElement===title)dlg.scrollTop=0;});
+  if(background)gallery.fetchItem(background).then(url=>{
+   if(url&&gallery.alive())cover.style.backgroundImage='linear-gradient(0deg,#120f0ced,#120f0c44),url("'+url+'")';
+  });
+  if(portrait)gallery.fetchItem(portrait).then(url=>{
+   if(!gallery.alive())return;
+   if(!url){frame.remove();return;}
+   const photo=el('img',null,{alt:'Selected portrait'});photo.onerror=()=>frame.remove();
+   if(design.portrait_custom){
+    const x=Math.max(0,Math.min(100,Number(design.portrait_x??50))),y=Math.max(0,Math.min(100,Number(design.portrait_y??50)));
+    photo.style.objectPosition=photo.style.transformOrigin=x+'% '+y+'%';
+    photo.style.transform='scale('+Math.max(1,Math.min(3,Number(design.portrait_zoom)/100||1))+')';
+   }else if(pub.cover_crop==='right')frame.classList.add('right');
+   frame.append(photo);photo.src=url;
+  });
  }
- dlg.append(el('h3','Saved photographs and recordings'),el('p',(saved.media||[]).length+' saved files. This private draft includes content that may not be published.'));renderMediaFiles(dlg,saved,current);dlg.append(button('Close preview',()=>dlg.close(),'secondary'));overview.append(button('Preview My Memorial',open,'secondary'));
 }
-async function loadParityEnhancements(id,sections,overview,current){
+// Use the owner's authorized text entries only. Photos stay in their existing private cards.
+function draftFamilyTree(section,d,saved,entries){
+ const panel=el('div');
+ section.append(el('p','Private draft · All saved family members and connections appear here, including unpublished ones.',{class:'btd-help-note'}),panel);
+ let mounted=false;
+ return {panel,mount(){
+  if(mounted||!window.BTDLivingOak?.mount)return;
+  const people=entries.map(e=>({id:e.id,name:e.title,relationship:e.details||''}));
+  const ids=new Set(people.map(person=>person.id));
+  const links=(d.family_links||[]).filter(l=>l&&ids.has(l.member_id)&&ids.has(l.related_id)&&l.member_id!==l.related_id)
+   .map(({member_id,related_id,relationship,note})=>({member_id,related_id,relationship,note}));
+  const subject={name:saved.full_name,birth_date:saved.birth_date,death_date:isLiving(saved.id)?null:saved.death_date};
+  const fallback=Array.from(panel.children);
+  try{mounted=!!window.BTDLivingOak.mount({panel,subject,people,links,privateDraft:true});}
+  catch{/* Keep the original names, portraits and saved connections available. */}
+  if(!mounted){panel.replaceChildren(...fallback);for(const row of fallback)row.hidden=false;}
+ }};
+}
+function keepsakeDate(raw){
+ const date=typedDateISO(raw);
+ return date?new Date(date+'T12:00:00Z').toLocaleDateString('en-US',{year:'numeric',month:'long',day:'numeric',timeZone:'UTC'}):'';
+}
+const draftIcons={"Photographs": "<svg viewBox=\"0 0 24 24\" width=\"28\" height=\"28\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><rect x=\"3\" y=\"3\" width=\"18\" height=\"18\" rx=\"2\"/><circle cx=\"8\" cy=\"8\" r=\"2\"/><path d=\"m3 17 5-5 4 4 4-6 5 7\"/></svg>", "Videos": "<svg viewBox=\"0 0 24 24\" width=\"28\" height=\"28\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><rect x=\"3\" y=\"5\" width=\"13\" height=\"14\" rx=\"2\"/><path d=\"m16 10 5-4v12l-5-4\"/></svg>", "Voice Recordings": "<svg viewBox=\"0 0 24 24\" width=\"28\" height=\"28\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><rect x=\"9\" y=\"2\" width=\"6\" height=\"13\" rx=\"3\"/><path d=\"M5 10v2a7 7 0 0 0 14 0v-2M12 19v3m-4 0h8\"/></svg>", "Light a Candle": "<svg viewBox=\"0 0 24 24\" width=\"28\" height=\"28\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M12 2c0 3-4 5-3 8 1 3 6 3 6-1 0-3-2-4-3-7ZM12 12v2m-4 0h8v8H8zM5 22h14\"/></svg>", "Leave a Memory": "<svg viewBox=\"0 0 24 24\" width=\"28\" height=\"28\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M12 20 4 12C-1 6 7 1 12 7c5-6 13-1 8 5Z\"/></svg>"};
+// Saved media only. File labels are used solely when saving an original to the device.
+function mediaName(item,files,details=[]){
+ const saved=details.find(m=>m.media_id===item.id)?.title?.trim();
+ if(saved)return saved;
+ const kind=item.kind,word=kind==='photo'?'Photo':kind==='video'?'Video':'Voice recording';
+ if(kind==='photo'&&files.filter(f=>f.kind===kind).length===1)return 'Your photo';
+ const position=files.filter(x=>x.kind===kind).findIndex(x=>x===item||item.id&&x.id===item.id);
+ return position<0?word:word+' '+(position+1);
+}
+function familyPortraitIds(entries=[],details=[]){
+ const familyIds=new Set((entries||[]).filter(e=>e.kind==='family'&&e.id).map(e=>e.id));
+ return new Set((details||[]).filter(e=>e.photo_id&&familyIds.has(e.entry_id)).map(e=>e.photo_id));
+}
+function privateGallery(container,mark,files,details=[],inPreview=false,galleryPhotos=files.filter(m=>m.kind==='photo')){
+ const cache=new Map(),tasks=[],watched=new Map(),labels=new Map();
+ let active=0,disposed=false,viewer=null;
+ const alive=()=>!disposed&&valid(mark)&&container.isConnected&&(!inPreview||container.open);
+ const observer=typeof IntersectionObserver==='function'?new IntersectionObserver(entries=>{
+  for(const entry of entries)if(entry.isIntersecting&&alive()){
+   const load=watched.get(entry.target);observer.unobserve(entry.target);watched.delete(entry.target);load?.();
+  }
+ },{root:inPreview?container:null,rootMargin:'160px 0px'}):null;
+ function dispose(){
+  if(disposed)return;
+  disposed=true;observer?.disconnect();watched.clear();viewer?.remove();
+  for(const player of container.querySelectorAll('audio,video')){player.pause();player.removeAttribute('src');player.load?.();}
+  for(const entry of cache.values())if(entry.url)URL.revokeObjectURL(entry.url);
+  for(const job of tasks.splice(0))job.finish(null);
+  cache.clear();privateViews.delete(dispose);
+ }
+ privateViews.add(dispose);
+ function pump(){
+  while(!disposed&&active<2&&tasks.length){
+   const {item,entry,finish}=tasks.shift();active++;
+   (async()=>{
+    try{
+     if(!alive())return finish(null);
+     const {data,error}=await client.storage.from('memorial-media').download(item.path);
+     if(!alive())return finish(null);
+     if(error||!data)throw Error();
+     entry.url=URL.createObjectURL(data);finish(entry.url);
+    }catch{cache.delete(item.path);finish(null);}
+    finally{active--;pump();}
+   })();
+  }
+ }
+ function fetchItem(item){
+  if(!alive()||!item.path)return Promise.resolve(null);
+  const existing=cache.get(item.path);if(existing)return existing.promise;
+  const entry={};entry.promise=new Promise(finish=>tasks.push({item,entry,finish}));
+  cache.set(item.path,entry);pump();return entry.promise;
+ }
+ function title(item){return mediaName(item,files,details);}
+ function viewPhoto(item){
+  if(!alive()||viewer)return;
+  // A portrait outside the gallery can still be enlarged from its own card.
+  const photos=galleryPhotos.includes(item)?galleryPhotos:[item];
+  const box=el('dialog',null,{class:'btd-photo-viewer','aria-label':'Photographs'});
+  viewer=box;
+  const count=el('p',null,{'aria-live':'polite'}),photo=el('img',null,{draggable:'false'}),note=el('p',null,{role:'status'}),controls=el('div',null,{class:'btd-photo-buttons'});
+  let index=photos.indexOf(item),serial=0,touch=null;
+  async function show(i){
+   index=(i+photos.length)%photos.length;
+   const stamp=++serial,current=photos[index];
+   count.textContent=title(current)+(photos.length>1?' · '+(index+1)+' of '+photos.length:'');
+   note.textContent='Opening photograph…';photo.hidden=true;retry.hidden=true;
+   const url=await fetchItem(current);
+   const same=()=>alive()&&box.open&&serial===stamp;
+   if(!same())return;
+   const failed=()=>{if(same()){photo.hidden=true;note.textContent='Could not display this photograph.';retry.hidden=false;}};
+   if(!url)return failed();
+   photo.alt=title(current);photo.onerror=failed;
+   photo.onload=()=>{if(same()){photo.hidden=false;note.textContent=details.find(m=>m.media_id===current.id)?.caption||'';}};
+   photo.src=url;
+  }
+  const retry=button('Try again',()=>show(index),'secondary');retry.hidden=true;
+  if(photos.length>1){
+   controls.append(button('Previous',()=>show(index-1),'secondary'),button('Next',()=>show(index+1),'secondary'));
+   photo.addEventListener('pointerdown',e=>{touch=e.isPrimary&&e.pointerType!=='mouse'?e:null;});
+   photo.addEventListener('pointercancel',()=>{touch=null;});
+   photo.addEventListener('pointerup',e=>{const t=touch;touch=null;if(!t||t.pointerId!==e.pointerId)return;const dx=e.clientX-t.clientX,dy=e.clientY-t.clientY;if(Math.abs(dx)>45&&Math.abs(dx)>Math.abs(dy)*1.35)show(index+(dx<0?1:-1));});
+   box.addEventListener('keydown',e=>{if(e.key==='ArrowRight'||e.key==='ArrowLeft'){e.preventDefault();show(index+(e.key==='ArrowRight'?1:-1));}});
+  }
+  const close=button('Close photo',()=>box.close());close.setAttribute('autofocus','');
+  controls.append(close);box.append(controls,count,photo,note,retry);container.append(box);
+  box.addEventListener('close',()=>{box.remove();viewer=null;});
+  box.showModal();show(index);
+ }
+ function card(item,choice=false){
+  const isPhoto=item.kind==='photo',isFilm=item.kind==='video';
+  const row=el('article',null,{class:(choice?'btd-choice-card ':'row ')+'btd-file-card '+(isPhoto?'btd-still':'btd-playback')});
+  const name=el('strong'),caption=el('p'),when=el('small'),body=el('div',null,{class:'btd-file-frame'});
+  const state=el('span','Loading…',{role:'status'}),retry=button('Try again',load,'secondary');
+  const link=el('a','Save a copy',{download:item.label||title(item),class:'btd-original'});
+  link.hidden=true;retry.hidden=true;row.append(name,body,state,retry,when,caption,link);
+  let player=null;
+  function describe(){
+   const info=details.find(m=>m.media_id===item.id);
+   name.textContent=title(item);name.hidden=choice||isPhoto&&!info?.title;
+   caption.textContent=info?.caption||'';caption.hidden=!caption.textContent;
+   when.textContent=keepsakeDate(info?.memory_date);when.hidden=!when.textContent;
+   if(player)player.setAttribute(isPhoto?'alt':'aria-label',title(item));
+  }
+  labels.set(item,describe);describe();
+  async function load(){
+   if(!alive())return;
+   retry.hidden=true;state.textContent=isPhoto?'Loading photograph…':isFilm?'Loading video…':'Loading recording…';
+   const url=await fetchItem(item);
+   if(!alive()||!row.isConnected)return;
+   if(!url){state.textContent='Unable to load right now.';retry.hidden=false;return;}
+   const node=player=el(isPhoto?'img':isFilm?'video':'audio');
+   const failed=()=>{
+    if(!alive()||node!==player)return;
+    body.replaceChildren();state.textContent=isPhoto?'This photo can’t be displayed here.':'This device can’t play this recording.';
+    link.hidden=false;
+   };
+   node.onerror=failed;link.href=url;link.hidden=inPreview||choice;
+   if(isPhoto){
+    const open=button('',()=>viewPhoto(item),'btd-photo-open');
+    open.setAttribute('aria-label','Enlarge '+title(item));open.append(node);body.replaceChildren(open);
+   }else{
+    node.controls=true;node.preload='metadata';node.setAttribute('playsinline','');
+    node.addEventListener('play',()=>{for(const other of root.querySelectorAll('video,audio'))if(other!==node)other.pause();});
+    body.replaceChildren(node);
+   }
+   describe();state.textContent='';node.src=url;
+  }
+  if(observer){watched.set(row,load);observer.observe(row);}
+  else Promise.resolve().then(load);
+  return row;
+ }
+ return {dispose,card,fetchItem,alive,describe:info=>{details=info||[];for(const f of labels.values())f();}};
+}
+
+// Owner-only links between keepsakes. Keep these controls independent of edits to the tree.
+function linkedFamilyMemorials(id,section,overview,entries,mark,selectSection){
+ const title='Linked Family Memorials';
+ const panel=parityPanel(section,title,'Connect a memorial or Living Legacy. Each owner keeps their own editing rights, billing and renewals.');
+ panel.classList.add('btd-linked-pages');section.prepend(panel);
+ const summary=el('section',null,{class:'btd-linked-overview'});
+ overview.append(summary);
+ const feedback=el('p','Checking connections…',{role:'status','aria-live':'polite',tabindex:'-1',class:'btd-links-feedback'});
+ const cards=el('div'),codes=el('div');
+ const refresh=button('Refresh connections',()=>request('list',{},'Connections refreshed.'),'secondary');
+ panel.append(feedback,cards,refresh);
+ const exchange=el('details',null,{class:'btd-link-invites'});
+ exchange.append(el('summary','Invite another owner or enter a code'),
+  el('p','Only use a code with someone you know. Once used, both owners see the other keepsake’s name and type, even if private. Both must still approve the connection.'),
+  button('Create invitation code',()=>request('invite',{},'Invitation created. Share this code privately with the other owner.'),'secondary'),
+  codes);
+ const input=field(exchange,'Code from another owner','text',{autocomplete:'off',autocorrect:'off',autocapitalize:'characters',spellcheck:'false',maxlength:64});
+ exchange.append(el('p','Enter 20 letters and numbers. Dashes and spaces are optional.',{class:'muted'}));
+ const normalize=s=>String(s||'').toUpperCase().replace(/[\s\p{Dash_Punctuation}\u2212]/gu,'');
+ exchange.append(button('Use invitation code',()=>{
+  const code=normalize(input.value);
+  if(!/^[A-F0-9]{20}$/.test(code)){report('Enter all 20 characters of the family invitation code.');return;}
+  if(confirm('Exchange keepsake names and types with the owner of this code? You can review the connection before approving.'))
+   request('redeem',{p_code:code},'Invitation accepted. Review the other keepsake before approving the connection.');
+ }));
+ panel.append(exchange);
+ const alive=()=>valid(mark)&&panel.isConnected&&overview.isConnected;
+ const people=entries.filter(e=>e.kind==='family'&&e.id);
+ const personOptions=people.map(e=>[e.id,[e.title,e.details].filter(Boolean).join(' · ')]);
+ const drafts=new Map();
+ let working=false;
+ function report(text){
+  if(!alive())return;
+  feedback.textContent=text;
+  if(!section.hidden){feedback.focus({preventScroll:true});feedback.scrollIntoView({block:'nearest'});}
+ }
+ function expiration(raw){
+  const date=raw&&new Date(raw);
+  return date&&Number.isFinite(date.getTime())?'Expires '+date.toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'}):'';
+ }
+ function complete(c){return c.approved===true&&c.other_approved===true;}
+ function kind(c){return c.kind==='living'?'Living Legacy':'Memorial';}
+ function visitorLink(c,parent,full=false){
+  if(!complete(c)||c.other_published!==true||typeof c.device!=='string'||!/^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/i.test(c.device))return;
+  const label='View '+kind(c)+(full?' · '+c.name:'');
+  parent.append(el('a',label,{href:'./?device='+encodeURIComponent(c.device),target:'_blank',rel:'noopener noreferrer',class:'btd-linked-visit'}));
+ }
+ function status(c){
+  if(!complete(c))return c.approved?'Waiting for the other owner':c.other_approved?'Your approval needed':'Both approvals needed';
+  if(c.visible)return 'Linked on both public pages';
+  if(!c.share||!c.other_share)return !c.share?'Linked privately · visitor sharing is off':'Linked privately · waiting for the other owner to allow visitors';
+  if(!c.my_published||!c.other_published)return !c.my_published?'Linked privately · your page is private':'Linked privately · the other page is private';
+  if(!c.entry_visible||!c.other_entry_visible)return !c.entry_visible?'Linked privately · publish the selected person in Family Tree to show the link':'Linked privately · the other family entry is hidden';
+  return 'Linked privately';
+ }
+ function renderCard(c){
+  const card=el('article',null,{class:'btd-linked-card'});
+  cards.append(card);
+  const connected=complete(c);
+  card.append(el('small',kind(c)),el('h3',c.name),el('strong',status(c),{class:'btd-link-status'}));
+  if(!connected&&expiration(c.expires_at))card.append(el('p',expiration(c.expires_at),{class:'muted'}));
+  visitorLink(c,card);
+  const options=[['','Separate linked card'],...personOptions];
+  const missing=!!c.entry_id&&!people.some(e=>e.id===c.entry_id);
+  if(missing)options.push([c.entry_id,'Saved entry unavailable · choose again']);
+  const draft=drafts.get(c.id);
+  const reuse=draft&&draft.baseEntry===c.entry_id&&draft.baseShare===c.share&&draft.approved===c.approved;
+  const select=paritySelect(card,'Where should this link appear?',options,reuse?draft.entry:c.entry_id||'');
+  if(people.length)card.append(el('p','Choose an existing relative to keep their name, photo and relationship on one card.',{class:'muted'}));
+  const share=parityCheck(card,'Allow visitors to follow this connection',reuse?draft.share:c.approved===true&&c.share===true);
+  card.append(el('p','The link appears both ways once both owners approve, allow visitors and publish their pages. Any selected relatives must also be public. This step never publishes a page or relative.',{class:'muted'}));
+  const remember=()=>drafts.set(c.id,{entry:select.value,share:share.checked,baseEntry:c.entry_id,baseShare:c.share,approved:c.approved});
+  select.addEventListener('change',remember);share.addEventListener('change',remember);
+  const saveLabel=c.approved?'Save connection settings':'Approve connection';
+  card.append(button(saveLabel,()=>{
+   if(!alive()||!card.isConnected||working)return;
+   if(select.value&&!people.some(e=>e.id===select.value)){report('Choose an available person or Separate linked card.');return;}
+   const where=select.value?'the card for '+people.find(e=>e.id===select.value).title:'a separate linked card';
+   const visibility=share.checked?'Visitors can follow both links when both pages and chosen relatives are public and both owners allow sharing.':'Both visitor links will stay hidden.';
+   if(!confirm(saveLabel+' for '+c.name+' using '+where+'?\n\n'+visibility))return;
+   request(c.approved?'settings':'approve',{p_id:c.id,p_entry:select.value||null,p_share:share.checked},c.approved?'Connection settings saved.':'Your approval is saved.');
+  }));
+  const remove=connected?'Disconnect':c.approved?'Withdraw request':'Decline request';
+  card.append(button(remove,()=>{
+   if(!card.isConnected||!confirm(remove+' for '+c.name+'? This removes the connection on both sides. Both keepsakes and family entries stay intact.'))return;
+   request('remove',{p_id:c.id},'Connection removed. The family entries are unchanged.');
+  },'secondary'));
+ }
+ function renderInvite(invite){
+  const row=el('div',null,{class:'btd-invite-code'});
+  const code=normalize(invite.code).match(/.{1,4}/g)?.join('-')||'';
+  const copyNote=el('span','',{role:'status'});
+  row.append(el('p','One use · '+expiration(invite.expires_at),{class:'muted'}),el('code',code),
+   button('Copy code',async()=>{
+    if(!alive()||!row.isConnected)return;
+    try{await navigator.clipboard.writeText(code);copyNote.textContent='Copied. Send the code to the other owner privately.';}
+    catch{copyNote.textContent='Press and hold the code to copy it.';}
+   } ,'secondary'),copyNote,
+   button('Cancel invitation',()=>{
+    if(row.isConnected&&confirm('Cancel this unused code?'))request('cancel_invite',{p_id:invite.id},'Invitation canceled.');
+   },'secondary'));
+  codes.append(row);
+ }
+ function draw(data){
+  const pending=data.connections.filter(c=>!complete(c));
+  const accepted=data.connections.filter(complete);
+  summary.replaceChildren(el('h3',title));
+  if(pending.length){
+   const reviews=pending.filter(c=>!c.approved).length;
+   summary.append(el('p',pending.length+' pending · '+(reviews?reviews+' awaiting your approval':'Waiting for the other owner')));
+  }
+  for(const c of accepted){
+   if(c.other_published&&c.device)visitorLink(c,summary,true);
+   else summary.append(el('p',c.name+' · Linked privately'));
+  }
+  summary.append(button('Manage linked memorials',()=>{if(alive())selectSection('family');},'secondary'));
+  cards.replaceChildren();codes.replaceChildren();
+  for(const item of [...pending,...accepted])renderCard(item);
+  for(const invite of data.invites)renderInvite(invite);
+ }
+ async function request(action,params={},message=''){
+  if(working||!alive())return;
+  working=true;
+  const controls=[...panel.querySelectorAll('button,input,select')].filter(n=>!n.disabled);
+  controls.forEach(n=>n.disabled=true);panel.setAttribute('aria-busy','true');
+  feedback.textContent=action==='list'?'Checking connections…':'Saving…';
+  try{
+   const {data,error}=await client.rpc('btd_pilot_connections',{p_mid:id,p_action:action,...params});
+   if(!alive())return;
+   if(error||!Array.isArray(data?.connections)||!Array.isArray(data?.invites))throw Error();
+   if(params.p_id&&action!=='cancel_invite')drafts.delete(params.p_id);
+   if(action==='redeem'){input.value='';exchange.open=false;}
+   if(action==='invite')exchange.open=true;
+   draw(data);
+   if(message)report(message);else feedback.textContent='';
+   if(action==='invite'&&!section.hidden)codes.scrollIntoView({block:'nearest'});
+  }catch{
+   if(!alive())return;
+   const text=action==='redeem'?'Could not use this invitation. Check for an expired or used code, or an existing connection.':action==='list'?'Unable to check connections. Tap Refresh connections to try again.':'Could not confirm that change. Refresh connections before trying again.';
+   if(message)report(text);else feedback.textContent=text;
+  }finally{
+   working=false;
+   controls.forEach(n=>n.disabled=false);panel.setAttribute('aria-busy','false');
+  }
+ }
+ request('list');
+}
+
+async function loadParityEnhancements(id,sections,overview,current,activity,selectSection){
  try{
  const [d,saved,pubR,extrasR]=await Promise.all([parityCall('owner',{p_mid:id}),rpc('editor',{p_memorial:id}),client.rpc('btd_pilot_my_publication',{p_memorial_id:id}),client.rpc('btd_pilot_owner_extras',{p_memorial_id:id})]);
- if(!valid(current)||!overview.isConnected||!d||!saved)return;
+ if(!valid(current)||!overview.isConnected||!d||!saved||saved.id!==id)return;
+ previewPrivateMemorial(overview,d,saved,current,pubR.data||{},extrasR.data||{},activity||{});
  if(d.editable){
- savedEntryDetails(parityPanel(sections.get('family'),'Family member details','Add optional dates, biography, life status and a portrait.'),d,id,'family');
- advancedFamilyLinks(parityPanel(sections.get('family'),'Connected Family Tree','Connect family members to one another.'),d,id,current,saved);
- savedEntryDetails(parityPanel(sections.get('timeline'),'Advanced timeline details','Add a year-only or approximate milestone and link a photograph.'),d,id,'timeline');
- advancedMedia(parityPanel(sections.get('media'),'Photo and recording details','Give your photos, videos and voice recordings meaningful titles and dates.'),d,id,pubR.data,extrasR.data);
- advancedResting(parityPanel(sections.get('resting'),'Cemetery address and map','Add a location, plot and exact map pin if known.'),d,id,extrasR.data);
+ const selectors={...d,selectorOrder:saved.media};
+ const familySection=sections.get('family');
+ if(saved.full_name!==DRAFT_NAME)linkedFamilyMemorials(id,familySection,overview,d.entries||[],current,selectSection);
+ const detailsPanel=parityPanel(familySection,'Family member details','Choose a person to add a portrait or edit their details.');
+ const gallery=savedEntryDetails(detailsPanel,selectors,id,'family',pubR.data);
+ const connections=parityPanel(familySection,'Connected Family Tree','Start with one known relationship to '+(saved.full_name||'the person this keepsake honors')+'. Connect each generation using Parent of or Child of. Choose later for people whose relationship you want help with.');
+ advancedFamilyLinks(connections,d,id,current,saved.full_name,gallery,saved);
+ const help=familySection.querySelector('.btd-help-note');
+ if(help&&gallery){
+  const shortcuts=el('div',null,{class:'btd-family-portrait-actions'});
+  for(const [name,section] of [['Add or change a portrait',detailsPanel],['Connect family members',connections]]){
+   shortcuts.append(button(name,()=>section.scrollIntoView({block:'start',behavior:'smooth'}),'secondary'));
+  }
+  help.after(shortcuts);
+ }
+ savedEntryDetails(parityPanel(sections.get('timeline'),'Advanced timeline details','Add a year-only or approximate milestone and link a photograph.'),selectors,id,'timeline');
+ advancedMedia(parityPanel(sections.get('media'),'Photo and recording details','Give your photos, videos and voice recordings meaningful titles and dates.'),selectors,id,pubR.data,extrasR.data);
+ if(sections.has('resting'))advancedResting(parityPanel(sections.get('resting'),'Cemetery address and map','These details have their own sharing setting. After you hide or rename the cemetery, review them before sharing again.'),d,id,extrasR.data);
  }
  const install=parityPanel(sections.get('settings'),'Add to Home Screen','Open your dashboard directly from your phone. On Android, use Chrome’s menu and choose Add to Home screen or Install. On iPhone, open in Safari, tap Share, then Add to Home Screen.');
  install.append(button('Install dashboard',async()=>{if(!btdInstallPrompt){say('Use the browser menu to add your dashboard to the Home Screen.');return;}const prompt=btdInstallPrompt;btdInstallPrompt=null;await prompt.prompt();},'secondary'));
  const storage=parityPanel(sections.get('settings'),'Storage & memorial backup','Keep an independent copy of irreplaceable memories.');
  for(const [kind,label] of [['photo','Photographs'],['video','Videos'],['audio','Voice recordings']]){const list=(saved.media||[]).filter(x=>x.kind===kind);storage.append(el('p',label+': '+list.length+' · '+formatBytes(list.reduce((n,m)=>n+Number(m.bytes||0),0))));}
  storage.append(button('Download complete memorial ZIP',()=>run(async mark=>{if(!confirm('Download a private archive of saved memorial information and original media? Large backups may take time and use mobile data.'))return;await downloadMemorialArchive(id,d,mark);})));
- previewPrivateMemorial(overview,d,saved,current);
+
  loadNoticePanel(id,parityPanel(sections.get('notifications'),'Notification preferences & inbox'),current);
  loadGuardianPanel(id,parityPanel(sections.get('access'),'Legacy Guardian'),current,()=>showMemorial(id));
  }catch{if(valid(current)&&overview.isConnected)overview.append(el('p','Some advanced settings could not be loaded. Refresh to try again. Your existing memorial content remains saved.',{class:'btd-help-note'}));}
@@ -806,6 +1819,7 @@ if('serviceWorker' in navigator)navigator.serviceWorker.register('/gift-preserva
 /* Beyond the Dates: guided owner setup. The only local state is the setup step;
    content is saved through the same authenticated production owner endpoints. */
 const quickStartNew=new Set();
+const milestoneHint='Add one milestone at a time. Tap Save milestone after each event, then use the blank form for the next one.';
 const quickStartSteps=['Name','Life Story','Photographs','Video','Voice Recording','Review'];
 function quickStartKey(id){return 'btd-quick-start-v1:'+id;}
 function quickStartPosition(id){try{const n=localStorage.getItem(quickStartKey(id));if(n==='complete')return 6;return /^[0-5]$/.test(n||'')?Number(n):0;}catch{return 0;}}
@@ -816,7 +1830,7 @@ function quickStartLaunch(overview,id,current,select){
  box.append(el('h2','Quick Start'),el('p','Start with one memory. We’ll guide you through the name, life story, photographs, video and voice recording. Save as you go, and return whenever you’re ready.'));
  const pos=quickStartPosition(id);
  const launch=button(pos>0&&pos<6?'Continue Quick Start':'Open Quick Start',()=>openOwnerQuickStart(id,current,select,overview),'btd-quick-launch');
- box.append(launch);overview.prepend(box);
+ box.append(launch,timelineGuide(()=>{if(valid(current)&&overview.isConnected)select('timeline');}));overview.prepend(box);
  if(quickStartNew.delete(id)){const go=()=>{if(valid(current)&&overview.isConnected)openOwnerQuickStart(id,current,select,overview);};setTimeout(go,0);}
 }
 async function ownerUploadFile(id,f,expectedKind=null,onProgress=say){
@@ -843,20 +1857,21 @@ async function openOwnerQuickStart(id,current,select,overview){
  dialog.append(heading,el('p','Loading saved memorial…'));
  if(!dialog.showModal){dialog.remove();say('Your browser cannot open the guide. Use the dashboard sections below.');return;}
  dialog.showModal();
- let saved,step=quickStartPosition(id),working=false,disposed=false,dirty=()=>false,cleanup=()=>{},persisted=false;
+ let saved,kind=null,step=quickStartPosition(id),working=false,disposed=false,dirty=()=>false,cleanup=()=>{},persisted=false;
  if(step===6)step=0;
  let feedback=null;
  const active=()=>!disposed&&valid(current)&&dialog.isConnected;
  const status=(message,error=false)=>{if(active()&&feedback){feedback.textContent=message;feedback.classList.toggle('btd-quick-error',error);}};
  const ensure=()=>{if(!active())throw Error('The memorial session changed. Sign in again.');};
  const read=async()=>{const data=await rpc('editor',{p_memorial:id});if(!data||data.id!==id)throw Error('This memorial could not be loaded.');ensure();return data;};
- const close=async(done=false,force=false)=>{
+ const close=async(done=false,force=false,returnToTop=done)=>{
   if(working||!active())return;
   if(!force&&dirty()&&!confirm('Leave this step without saving? Your earlier saves will stay.'))return;
   if(done)quickStartRemember(id,'complete');else quickStartRemember(id,step);
   disposed=true;cleanup();observer.disconnect();window.removeEventListener('pagehide',dispose);dialog.close();dialog.remove();
   if(persisted&&valid(current)){memorialSections.set(id,'home');await showMemorial(id);say(done?'Quick Start complete. Your saved changes are private until you publish.':'Progress saved. Continue Quick Start whenever you’re ready.');}
   else if(valid(current)){const launch=overview.querySelector('.btd-quick-launch');if(launch)launch.textContent=done?'Open Quick Start':step>0?'Continue Quick Start':'Open Quick Start';if(done)say('Quick Start complete.');}
+  if(returnToTop&&valid(current))dashboardTop(current);
  };
  function dispose(){if(disposed)return;disposed=true;cleanup();observer.disconnect();window.removeEventListener('pagehide',dispose);}
  const observer=new MutationObserver(()=>{if(!dialog.isConnected)dispose();});observer.observe(root,{childList:true,subtree:true});
@@ -866,11 +1881,11 @@ async function openOwnerQuickStart(id,current,select,overview){
  function advance(n){if(!active())return;step=n;quickStartRemember(id,n);draw();}
  function back(){if(working||step<=0)return;if(dirty()&&!confirm('Discard the unsaved change on this step?'))return;advance(step-1);}
  function stepButton(label,fn,cls=''){return button(label,fn,cls);}
- function moveTo(key){close(true,true).then(()=>{if(!valid(current))return;const section=[...root.querySelectorAll('.btd-owner-nav button')].find(b=>b.textContent.trim()===key);section?.click();});}
+ function moveTo(key){close(true,true,false).then(()=>{if(!valid(current))return;const section=[...root.querySelectorAll('.btd-owner-nav button')].find(b=>b.textContent.trim()===key);section?.click();});}
  async function saveStory(fields){
   const latest=await read();
   for(const k of Object.keys(fields)){if((latest[k]||'')!==(saved[k]||'')&&(latest[k]||'')!==(fields[k]||''))throw Error('This memorial was edited elsewhere. Close and reopen Quick Start before saving.');}
-  const v={...latest,...fields};if(!v.full_name?.trim())throw Error('Please enter a name.');
+  const v={...latest,...fields};if(!v.full_name?.trim()||v.full_name.trim()===DRAFT_NAME)throw Error('Please enter a name.');
   if(v.birth_date&&v.death_date&&v.birth_date>v.death_date)throw Error('Date of passing cannot be earlier than date of birth.');
   const result=await rpc('save_story',{p_memorial:id,p_name:v.full_name.trim(),p_birth:v.birth_date||null,p_death:v.death_date||null,p_biography:v.biography||''});
   if(result===false)throw Error('Could not confirm the save. Please reopen the guide.');
@@ -880,33 +1895,63 @@ async function openOwnerQuickStart(id,current,select,overview){
   if(!active())return;cleanup();cleanup=()=>{};dirty=()=>false;dialog.replaceChildren();
   const top=el('div',null,{class:'btd-quick-top'});top.append(el('span','Step '+(step+1)+' of 6 · '+quickStartSteps[step]),stepButton('Close',()=>close(),'secondary btd-quick-close'));dialog.append(top);
   const progress=el('progress',null,{max:'6',value:String(step+1),'aria-label':'Quick Start progress'});dialog.append(progress);
-  const titles=['Whose life are you remembering?','Tell a little of their story','Add a favorite photograph','Save a special video','Preserve a voice memory','Review your memories'];
+  const titles=[kind==='living'?'Whose life story are you preserving?':'Whose life are you remembering?',kind==='living'?'Share a life story':'Tell a little of their story','Add a favorite photograph','Save a special video','Preserve a voice memory','Review your memories'];
   const h=el('h2',titles[step],{id:'btd-quick-title',tabindex:'-1'});dialog.append(h);
   const body=el('div',null,{class:'btd-quick-body'}),actions=el('div',null,{class:'btd-quick-actions'}),foot=el('div',null,{class:'btd-quick-foot'});
   dialog.append(body,actions,foot);feedback=el('p','',{class:'btd-quick-status',role:'status','aria-live':'polite'});body.append(feedback);
   const add=(...nodes)=>feedback.before(...nodes);
+  if(!kind){h.textContent='Whose story will you tell?';add(el('p','Choose the experience that fits your story.'));const choices=el('div');add(choices);kindChoices(choices,null,k=>task(async()=>{kind=await setOnboardingKind(id,k);persisted=true;advance(0);}));foot.append(stepButton('Save & exit',()=>close(false,true),'secondary'));return;}
   if(step===0||step===1){
    const form=el('div',null,{class:'btd-quick-fields'});let fields={};
-   if(step===0){add(el('p','Use the name you want displayed on the memorial. Dates are optional.'));const n=field(form,'Full name','text',{maxlength:200,required:true,autocomplete:'off'});n.value=saved.full_name||'';const birth=field(form,'Birth date (optional)','date');birth.value=saved.birth_date||'';const death=field(form,'Date of passing (optional)','date');death.value=saved.death_date||'';fields={full_name:n,birth_date:birth,death_date:death};}
-   else{add(el('p','What made them special? Write a few sentences about their life, their family, what they loved, or a favorite memory. You can always add more later.'),el('p','Example: “Granddaddy always saved me a seat on the front porch. I can still hear him laughing before he got to the end of a story.”',{class:'btd-quick-example'}));const b=field(form,'Life story','textarea',{rows:7,maxlength:50000});b.value=saved.biography||'';fields={biography:b};add(el('p','You can also tap your keyboard’s microphone to dictate, then review the words before saving.',{class:'muted'}));}
+   if(step===0){add(el('p',kind==='living'?'Enter your name or the name of the person whose story you’re preserving.':'Use the name you want displayed on this keepsake. Dates are optional.'));const n=field(form,'Full name','text',{maxlength:200,required:true,autocomplete:'off'});n.value=saved.full_name===DRAFT_NAME?'':(saved.full_name||'');const birth=field(form,'Birth date (optional)','date');birth.value=saved.birth_date||'';fields={full_name:n,birth_date:birth};if(kind!=='living'){const death=field(form,'Date of passing (optional)','date');death.value=saved.death_date||'';fields.death_date=death;}}
+   else{
+    if(kind==='living'){
+     add(el('p','What brings you joy? If you’re writing about someone else, tell us what they love or share a favorite moment together.'),
+      el('p','“I always save a seat on the porch for my granddaughter.” Or you might write, “Granddaddy always saves me a seat beside him.”',{class:'btd-quick-example'}));
+    }else{
+     add(el('p','What made them special? Write a few sentences about their life, their family, what they loved, or a favorite memory. You can always add more later.'),el('p','Example: “Granddaddy always saved me a seat on the front porch. I can still hear him laughing before he got to the end of a story.”',{class:'btd-quick-example'}));
+    }
+    const b=field(form,'Life story','textarea',{rows:7,maxlength:50000});b.value=saved.biography||'';fields={biography:b};add(el('p','You can also tap your keyboard’s microphone to dictate, then review the words before saving.',{class:'muted'}));}
    add(form);dirty=()=>Object.entries(fields).some(([k,v])=>v.value!==(saved[k]||''));
-   const commit=async(exit=false)=>{const values=Object.fromEntries(Object.entries(fields).map(([k,v])=>[k,v.value.trim()||null]));if(step===0&&!values.full_name){status('Please enter a name.',true);return;}if(step===1&&!values.biography&&saved.biography){status('To keep the existing story, choose Keep current story. To deliberately clear it, use Life Story in the dashboard.',true);return;}if(dirty())await saveStory(values);if(exit){const next=Math.min(step+1,5);quickStartRemember(id,next);step=next;working=false;await close(false,true);}else advance(step+1);};
+   const commit=async(exit=false)=>{if(Object.values(fields).some(v=>!v.checkValidity())){Object.values(fields).find(v=>!v.checkValidity())?.reportValidity();status('Check the highlighted field before continuing.',true);return;}const values=Object.fromEntries(Object.entries(fields).map(([k,v])=>[k,v.value.trim()||null]));if(step===0&&(!values.full_name||values.full_name===DRAFT_NAME)){status('Please enter a name.',true);return;}if(step===1&&!values.biography&&saved.biography){status('To keep the existing story, choose Keep current story. To deliberately clear it, use Life Story in the dashboard.',true);return;}if(dirty())await saveStory(values);if(exit){const next=Math.min(step+1,5);quickStartRemember(id,next);step=next;working=false;await close(false,true);}else advance(step+1);};
    actions.append(stepButton('Save and continue',()=>task(()=>commit())));
    if(step===1)actions.append(stepButton(saved.biography?'Keep current story':'Skip for now',()=>{if(dirty()&&!confirm('Continue without saving these edits?'))return;advance(step+1);},'secondary'));
    foot.append(stepButton('Save & exit',()=>task(()=>commit(true)),'secondary'));
   }else if(step>=2&&step<=4){
    const kind=['photo','video','audio'][step-2],label=['photograph','video','recording'][step-2],accept={photo:'image/jpeg,image/png,image/webp,image/heic,image/heif,image/gif,.heic,.heif',video:'video/mp4,video/quicktime,video/webm,.mov',audio:'audio/mpeg,audio/mp4,audio/wav,audio/aac,audio/ogg,audio/webm,.m4a,.mp3,.wav,.ogg,.webm'}[kind];
-   add(el('p',kind==='photo'?'Choose a favorite picture. JPEG photos work best for public portraits and galleries.':kind==='video'?'Choose a short video from your phone. Watch the preview before saving.':'Record a few words now, or select a voice memo you already have.'),el('p','Each file can be up to 50 MB. Your uploads are saved privately, and you can choose what to publish later.',{class:'muted'}));
+   add(el('p',kind==='photo'?'Choose a photo to preview. You can change or remove it before saving. JPEG photos work best for public portraits and galleries.':kind==='video'?'Choose a short video from your phone. Watch the preview before saving.':'Record a few words now, or select a voice memo you already have.'),el('p','Each file can be up to 50 MB. Your uploads are saved privately, and you can choose what to publish later.',{class:'muted'}));
    const tally=el('p',(saved.media||[]).filter(x=>x.kind===kind).length+' saved '+(kind==='photo'?'photograph(s)':kind==='audio'?'recording(s)':'video(s)'),{class:'btd-quick-tally'});add(tally);
    const pick=field(body,'Choose '+(kind==='audio'?'an audio file':'a '+label),'file',{accept});body.insertBefore(pick.parentElement,feedback);
    const preview=el('div',null,{class:'btd-quick-preview'});add(preview);
    let pending=null,url=null,recorder=null,stream=null,recording=false,acquiring=false,timer=null,clock=null,generation=0;
-   const resetPreview=()=>{if(url)URL.revokeObjectURL(url);url=null;preview.replaceChildren();pending=null;pick.value='';};
+   const resetPreview=()=>{preview.querySelector('video,audio')?.pause();if(url)URL.revokeObjectURL(url);url=null;preview.replaceChildren();pending=null;pick.value='';pick.parentElement.hidden=false;};
    const stopTracks=()=>{if(clock)clearInterval(clock);if(timer)clearTimeout(timer);clock=timer=null;stream?.getTracks().forEach(t=>t.stop());stream=null;recording=false;};
    cleanup=()=>{generation++;acquiring=false;if(recorder){recorder.ondataavailable=recorder.onstop=recorder.onerror=null;if(recorder.state!=='inactive')try{recorder.stop();}catch{}}recorder=null;stopTracks();resetPreview();};
    dirty=()=>!!pending||recording||acquiring;
-   function choose(file){if(!file)return;resetPreview();if(file.size<1||file.size>50*1048576){status('Choose a file between 1 byte and 50 MB.',true);return;}const mime=(file.type||'').split(';')[0];if(mime&&mime!=='application/octet-stream'&&!mime.startsWith(kind==='photo'?'image/':kind==='audio'?'audio/':'video/')){status('Choose a '+label+' file.',true);return;}pending=file;url=URL.createObjectURL(file);const player=el(kind==='photo'?'img':kind==='video'?'video':'audio',null,{src:url});if(kind!=='photo'){player.controls=true;player.preload='metadata';}else player.alt='Selected photograph preview';player.addEventListener('error',()=>status('Preview is not supported in this browser. If the file is valid you can still save it; JPEG is recommended for photos.'));preview.append(player,el('p',file.name+' · '+formatBytes(file.size)));status('');}
-   pick.addEventListener('change',()=>{const f=pick.files?.[0];if(!recording&&!acquiring)choose(f);});
+   function choose(file){
+    if(!file||working||!active()||!preview.isConnected)return;
+    const kept=pending?' Your previous choice is still selected.':'';
+    if(file.size<1||file.size>50*1048576){status('Choose a file between 1 byte and 50 MB.'+kept,true);return;}
+    const mime=(file.type||'').split(';')[0];
+    if(mime&&mime!=='application/octet-stream'&&!mime.startsWith(kind==='photo'?'image/':kind==='audio'?'audio/':'video/')){status('Choose a '+label+' file.'+kept,true);return;}
+    resetPreview();pending=file;url=URL.createObjectURL(file);
+    const player=el(kind==='photo'?'img':kind==='video'?'video':'audio',null,{src:url});
+    if(kind!=='photo'){player.controls=true;player.preload='metadata';}else player.alt='Selected photograph preview';
+    player.addEventListener('error',()=>{if(player.isConnected&&pending===file&&!working)status('This browser can’t preview the file. You can still save it if the format is supported.');});
+    preview.append(player);status('');
+    if(kind==='audio'){preview.append(el('p','Your selected voice recording'));return;}
+    pick.parentElement.hidden=true;
+    const controls=el('div',null,{class:'btd-quick-actions'});
+    const change=stepButton('Choose a different '+kind,()=>{if(!working&&controls.isConnected)pick.click();},'secondary');
+    controls.append(change,stepButton('Remove this '+kind,()=>{
+     if(working||!controls.isConnected)return;
+     resetPreview();status('Selection cleared. Your saved '+kind+'s are unchanged.');pick.focus();
+    },'secondary'));
+    preview.append(el('p','This '+kind+' hasn’t been saved yet.',{role:'status'}),controls);
+    change.focus({preventScroll:true});
+   }
+   // Keep the preview in memory so cancelling the picker preserves it and the same file can be chosen again.
+   pick.addEventListener('change',()=>{const f=pick.files?.[0];pick.value='';if(!recording&&!acquiring)choose(f);});
    if(kind==='audio'&&window.MediaRecorder&&navigator.mediaDevices?.getUserMedia){
     const recordingTime=el('p','',{class:'btd-quick-tally',role:'status'});add(recordingTime);
     const stop=stepButton('Stop recording',()=>{if(recorder?.state==='recording')recorder.stop();},'secondary');stop.hidden=true;
@@ -927,14 +1972,56 @@ async function openOwnerQuickStart(id,current,select,overview){
    foot.append(stepButton('Save & exit',()=>{if(recording||acquiring){status('Stop the recording first.',true);return;}if(!pending){close(false,true);return;}task(async()=>{await saveFile(false);working=false;await close(false,true);});},'secondary'));
   }else{
    add(el('p','Your memories are saved. You can edit or add to them at any time. Finishing Quick Start does not publish anything.'));
-   const values=[saved.full_name,[saved.birth_date,saved.death_date].filter(Boolean).join(' – '),saved.biography?(saved.biography.length>200?saved.biography.slice(0,200)+'…':saved.biography):'Not added yet'];
-   for(const [label,value,n] of [['Name and dates',values.filter((_,i)=>i<2).join(' · '),0],['Life story',values[2],1],['Photographs',(saved.media||[]).filter(x=>x.kind==='photo').length+' saved',2],['Video',(saved.media||[]).filter(x=>x.kind==='video').length+' saved',3],['Voice recordings',(saved.media||[]).filter(x=>x.kind==='audio').length+' saved',4]]){const row=el('div',null,{class:'btd-quick-review-row'});row.append(el('strong',label),el('p',value),stepButton('Edit',()=>advance(n),'secondary'));add(row);}
-   add(el('h3','Continue personalizing'),el('p','Add a timeline, family tree, resting place and header design; review privacy and phone notifications in the dashboard.'));
+   const values=[saved.full_name,lifeDates(saved),saved.biography?(saved.biography.length>200?saved.biography.slice(0,200)+'…':saved.biography):'Not added yet'];
+   for(const [label,value,n] of [[kind==='living'?'Name and birth date':'Name and dates',values.slice(0,2).filter(Boolean).join(' · '),0],['Life story',values[2],1],['Photographs',(saved.media||[]).filter(x=>x.kind==='photo').length+' saved',2],['Video',(saved.media||[]).filter(x=>x.kind==='video').length+' saved',3],['Voice recordings',(saved.media||[]).filter(x=>x.kind==='audio').length+' saved',4]]){const row=el('div',null,{class:'btd-quick-review-row'});row.append(el('strong',label),el('p',value),stepButton('Edit',()=>advance(n),'secondary'));add(row);}
+   add(el('h3','Continue personalizing'),el('p',kind==='living'?'Add a timeline, family tree and header design. Review privacy and phone notifications in the dashboard.':'Add a timeline, family tree, resting place and header design. Review privacy and phone notifications in the dashboard.'));
+   add(timelineGuide(()=>moveTo('Timeline')));
    actions.append(stepButton('Finish Quick Start',()=>close(true,true)),stepButton('Review publication settings',()=>moveTo('Publish & Design'),'secondary'));
    foot.append(stepButton('Save & exit',()=>close(false,true),'secondary'));
   }
   if(step>0)foot.prepend(stepButton('Back',back,'secondary'));
   h.focus({preventScroll:true});dialog.scrollTop=0;
  }
- try{saved=await read();draw();}catch(e){dialog.replaceChildren(el('h2','Quick Start unavailable'),el('p','Could not load your saved memorial. Close and try again.'),button('Close',()=>close(false,true),'secondary'));}
+ try{saved=await read();kind=onboardingKinds.get(id)||await getOnboardingKind(id);if(kind)onboardingKinds.set(id,kind);if(!kind||saved.full_name===DRAFT_NAME)step=0;draw();}catch(e){dialog.replaceChildren(el('h2','Quick Start unavailable'),el('p','Could not load your saved memorial. Close and try again.'),button('Close',()=>close(false,true),'secondary'));}
+}
+
+// One read-only example for Timeline, Quick Start and its final review.
+function timelineGuide(openTimeline){
+ const guide=el('details',null,{class:'btd-timeline-guide'});
+ guide.append(el('summary',openTimeline?'How to build your timeline':'See a milestone example'));
+ const body=el('div');
+ body.append(el('p','A milestone is one moment in a life. Add one milestone at a time, in any order. The timeline puts dated events in order for you.'));
+ const example=el('dl',null,{class:'btd-milestone-example'});
+ for(const [label,value] of [
+  ['Milestone','First fishing trip'],
+  ['Date (optional)','06/12/1998'],
+  ['Details','Grandpa helped me reel in my first bluegill. We talked about that little fish all the way home.']
+ ])example.append(el('dt',label),el('dd',value));
+ body.append(el('strong','Example'),example,
+  el('p','Tap Save milestone. Your event appears under Saved milestones. Use the blank form to add the next one.'),
+  el('p','Saving keeps changes private. To share all saved milestones, open Publish & Design, check Include saved timeline, review your choices and publish.'));
+ if(openTimeline)body.append(button('Open Timeline',openTimeline,'secondary'));
+ guide.append(body);return guide;
+}
+
+function familyRelationshipField(form,subject){
+ const label=el('label','Relationship to '+(subject||'the person this keepsake honors'));
+ const select=el('select'), choices=['Parent','Mother','Father','Child','Daughter','Son','Spouse','Partner','Sibling','Sister','Brother','Grandparent','Grandchild','Granddaughter','Grandson','Great-grandparent','Great-grandchild','Great-great-grandparent','Great-great-grandchild'];
+ select.append(el('option','Choose later',{value:''}));
+ for(const name of choices)select.append(el('option',name,{value:name}));
+ select.append(el('option','Other / write your own',{value:'custom'}));
+ label.append(select);form.append(label);
+ const custom=field(form,'Relationship / details','textarea',{rows:3,maxlength:10000});
+ const sync=()=>custom.parentElement.hidden=select.value!=='custom';
+ select.addEventListener('change',sync);sync();
+ form.addEventListener('reset',()=>{custom.parentElement.hidden=true;});
+ form.append(el('p','You can choose later. Connect relatives below to see suggested relationships.',{class:'muted'}));
+ return {
+  get value(){return select.value==='custom'?custom.value:select.value;},
+  set value(raw){
+   const value=String(raw??'');
+   const other=value!==''&&!choices.includes(value);
+   select.value=other?'custom':value;custom.value=other?value:'';sync();
+  }
+ };
 }
