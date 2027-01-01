@@ -202,7 +202,7 @@ async function showMemorial(id){const mark=epoch;const life=await rpc('preservat
   finally{file.disabled=false;}
   file.value='';
   if(result.duplicate===true)return showExistingMedia(id,result.id,mark,file);
-  await refreshAfterContribution(mark,()=>showMemorial(id),'File uploaded and saved privately.');
+  await refreshAfterContribution(mark,()=>showMemorial(id),result.anotherCopy?'Another copy was saved privately. Your earlier file is unchanged.':'File uploaded and saved privately.');
  });
  const file=field(mf.form,'Choose file','file',{required:true,accept:'image/jpeg,image/png,image/webp,image/heic,image/heif,image/gif,video/mp4,video/quicktime,video/webm,audio/mpeg,audio/mp4,audio/wav,audio/aac,audio/ogg,audio/webm,.heic,.heif,.mov,.m4a'});mf.submit();
  renderMediaFiles(media,d,mark);
@@ -909,11 +909,14 @@ function renderCollabSubmissions(p,items,id,reviewer,refresh,current){
 }
 // A new selection matched existing content. Keep the current form and all edits.
 // The server returns only an ID. Look it up again before displaying private media.
-function showExistingMedia(id,mediaId,mark,picker,{submission=false,notify=say,possible=false}={}){
+function showExistingMedia(id,mediaId,mark,picker,{submission=false,notify=say,possible=false,kind}={}){
  if(!valid(mark)||!picker.isConnected)return;
  const title=possible?(submission?'You may have submitted this file':'This may already be in your memories'):(submission?'Already submitted':'Already in your memories');
+ const itemName=kind==='video'?'video':'photo';
  const message=possible
-  ?(submission?'You submitted a file with the same name and size, but its contents differ. No extra copy has been submitted.':'A file with the same name and size is already saved, but its contents differ. No extra copy has been saved.')
+  ?(submission
+    ?'You submitted a '+itemName+' with the same name and size, but the files aren’t identical. Submitting another copy sends this '+itemName+' for review and uses more storage.'
+    :'A saved '+itemName+' has the same name and size, but the files aren’t identical. Saving another copy keeps both '+itemName+'s and uses more storage.')
   :(submission?'You already submitted this file.':'This file has already been saved.')+' No additional storage was used.';
  notify(title+'. '+message);
  const box=el('dialog',null,{class:'btd-duplicate','aria-labelledby':'btd-duplicate-title','aria-describedby':'btd-duplicate-note'});
@@ -947,7 +950,7 @@ function showExistingMedia(id,mediaId,mark,picker,{submission=false,notify=say,p
  if(possible){
   box.classList.add('btd-possible');
   heading.removeAttribute('autofocus');close.setAttribute('autofocus','');
-  actions.append(button(submission?'Submit as a different file':'Save as a different file',()=>{
+  actions.append(button(submission?'Submit another copy':'Save another copy',()=>{
    if(active())box.close('different');
   },'secondary'));
  }
@@ -1007,11 +1010,11 @@ async function sendSelectedFile(endpoint,options,where,picker,notify=say){
     ['photo','video'].includes(options.headers['x-media-kind'])&&valid(mark)&&picker?.isConnected){
   unconfirmedMedia.delete(file);
   const submission=endpoint==='pilot-collab-media';
-  const confirmed=await showExistingMedia(options.headers['x-memorial-id'],result.id,mark,picker,{submission,notify,possible:true});
+  const confirmed=await showExistingMedia(options.headers['x-memorial-id'],result.id,mark,picker,{submission,notify,possible:true,kind:options.headers['x-media-kind']});
   if(!confirmed||!valid(mark)||!picker.isConnected)throw Error(submission?'No new copy was submitted.':'No new copy was added.');
   // Keep the same file and request ID. This consent applies only to this send.
   options.headers['x-confirm-different']='yes';
-  notify(submission?'Submitting file… keep this screen open.':'Uploading… keep this screen open.');
+  notify(submission?'Submitting another copy… keep this screen open.':'Saving another copy… keep this screen open.');
   await send();
  }
  if(!response.ok){
@@ -1021,6 +1024,7 @@ async function sendSelectedFile(endpoint,options,where,picker,notify=say){
  }
  if(result?.saved!==true||typeof result.id!=='string'||!result.id.trim())throw uncertain();
  unconfirmedMedia.delete(file);
+ if(options.headers['x-confirm-different']==='yes'&&result.duplicate!==true)return {...result,anotherCopy:true};
  return result;
 }
 async function uploadFamilyFile(id,file,picker){
@@ -1049,7 +1053,7 @@ async function showCollaborator(id){
   try{result=await uploadFamilyFile(id,selected,file);}finally{file.disabled=false;}
   file.value='';
   if(result.duplicate===true)return showExistingMedia(id,result.id,m,file,{submission:true});
-  await refreshAfterContribution(m,()=>showCollaborator(id),'File submitted for private review.');});
+  await refreshAfterContribution(m,()=>showCollaborator(id),result.anotherCopy?'Another copy was submitted for private review.':'File submitted for private review.');});
  const file=field(mf.form,'Choose file (up to 50 MB)','file',{required:true,accept:'image/*,video/*,audio/*,.m4a,.heic,.heif,.mov'});
  mf.form.append(el('small','Choose a JPG or JPEG if you want the owner to be able to publish a photo. Other supported photo formats remain private.',{class:'muted'}));
  mf.submit();
@@ -1104,7 +1108,7 @@ function savedEntryDetails(p,d,id,kind,publication){
      const upload=await ownerUploadFile(id,choice.file,'photo',message=>{if(current())portraitNote.textContent=message;},select);
      if(!current())return;
      if(upload?.saved!==true||typeof upload.id!=='string'||!upload.id.trim())throw Error('Upload could not be confirmed. Check Photos & Media before trying again.');
-     choice.uploaded=upload.id;choice.reused=upload.duplicate===true;
+     choice.uploaded=upload.id;choice.reused=upload.duplicate===true;choice.anotherCopy=upload.anotherCopy===true;
     }
     args.p_photo=choice.uploaded;
     portraitNote.textContent=choice.reused?'Using your saved photograph. Attaching portrait…':'Photo saved privately. Attaching portrait…';
@@ -1120,7 +1124,7 @@ function savedEntryDetails(p,d,id,kind,publication){
    for(const [n,disabled] of fields)n.disabled=disabled;
   }
   await showMemorial(id);
-  if(valid(stamp))say((choice?.reused?'Used your saved photograph. No additional storage was used. ':'')+(family?'Family details saved privately. Review and publish the family tree when you’re ready.':'Advanced details saved privately. Republish selected content when ready.'));
+  if(valid(stamp))say((choice?.reused?'Used your saved photograph. No additional storage was used. ':choice?.anotherCopy?'Another copy was saved privately. Your earlier photo is unchanged. ':'')+(family?'Family details saved privately. Review and publish the family tree when you’re ready.':'Advanced details saved privately. Republish selected content when ready.'));
  });
  let birth,death,life,bio,year,precision,photo,portraitConsent,loadPortrait;
  let missing=false,portraitGallery,pending=null,portraitNote;
@@ -2301,16 +2305,17 @@ async function openOwnerQuickStart(id,current,select,overview){
      return false;
     }
     persisted=true;resetPreview();
+    const notice=result.anotherCopy?'Another copy was saved privately. Your earlier file is unchanged.':'Saved privately.';
     try{saved=await read();}
     catch{
      if(active()){
-      tally.textContent='Saved privately. Reopen the dashboard for an updated count.';
-      status('Saved privately. The list could not refresh. You don’t need to upload this file again.');
+      tally.textContent=notice+' Reopen the dashboard for an updated count.';
+      status(notice+' The list could not refresh. You don’t need to upload this file again.');
      }
      return;
     }
     tally.textContent=(saved.media||[]).filter(x=>x.kind===kind).length+' saved '+label+'(s)';
-    status('Saved privately. You can add another or continue.');if(next)advance(step+1);
+    status(notice+' You can add another or continue.');if(next)advance(step+1);
    };
    actions.append(stepButton('Save '+label,()=>task(()=>saveFile(false))),stepButton('Continue',()=>{if(recording||acquiring){status('Stop the recording first.',true);return;}if(pending){if(!confirm('Save this file and continue?'))return;task(()=>saveFile(true));}else advance(step+1);},'secondary'),stepButton('Skip for now',()=>{if(dirty()&&!confirm('Discard the unsaved file and continue?'))return;advance(step+1);},'secondary'));
    foot.append(stepButton('Save & exit',()=>{if(recording||acquiring){status('Stop the recording first.',true);return;}if(!pending){close(false,true);return;}task(async()=>{if(await saveFile(false)===false)return;working=false;await close(false,true);});},'secondary'));
