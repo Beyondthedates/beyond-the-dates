@@ -2176,7 +2176,7 @@ async function ownerUploadFile(id,f,expectedKind=null,onProgress=say,picker){
 function legacyInterviewPrompt(kind,complete){
  const living=kind==='living';
  const opening=living?
-  'I am creating a Living Legacy for Beyond the Dates. Interview me about my own life or someone living who wants their story told. First ask whose story this is and what to call them. Use first person when I tell my own story and third person when I tell someone else’s. Keep the story open to the future.':
+  'I am creating a Living Legacy for Beyond the Dates. Interview me about my own life or someone living who wants their story told. Your entire first reply must be “Are you telling your own story or someone else’s?” Wait for my answer. If I have not already given a name, ask separately what to call the person. A nickname is fine. Count each question toward the interview limit. Use first person when I tell my own story and third person when I tell someone else’s. Keep the story open to the future.':
   'I am creating an In Memory tribute for Beyond the Dates. Gently interview me about a loved one who has passed away. First ask what I called them. Write about them in the third person, using the name I prefer. Honor their life without assuming how I feel, what I believe or how they died.';
  const themes=living?
   ['a vivid everyday moment, a turning point, a person who shaped this life and a hope for the future',
