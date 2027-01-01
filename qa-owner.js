@@ -569,7 +569,7 @@ showMemorial=async function(id){
  const mediaPublication=el('section',null,{class:'panel'});
  mediaPublication.append(el('h2','Publish Videos & Voice Recordings'),el('p','Choose exactly which recordings visitors may play. Your other files remain private.'));
  const resting=living?null:el('section',null,{class:'panel'});
- resting?.append(el('h2','Final Resting Place'),el('p','Add the cemetery and optional location details. You choose whether to share them publicly.'));
+ resting?.append(el('h2','Final Resting Place'),el('p','Save a resting place privately or choose what visitors can see.'));
  const access=el('section',null,{class:'panel'});
  access.append(el('h2','Family & Access'),el('p','Invite trusted relatives to contribute or help manage your memorial. Family tree names alone do not give account access.'));
  const defs=[
@@ -730,17 +730,25 @@ async function loadPilotExtraControls(id,mediaPanel,restingPanel,current,catalog
   }
   if(!restingPanel)return;
   const locationForm=el('div',null,{class:'btd-entry-form'});
-  const cemetery=field(locationForm,'Cemetery or resting place','text',{maxlength:'200',placeholder:'Cemetery name'});cemetery.value=data.cemetery||'';
-  const details=field(locationForm,'Location details (optional)','textarea',{maxlength:'500',rows:'4',placeholder:'City, state, section, plot or directions'});details.value=data.location_details||'';
+  const savedName=(data.cemetery||'').trim();
+  const cemetery=field(locationForm,'Cemetery or resting place','text',{maxlength:'200',placeholder:'Cemetery name','data-resting-name':''});cemetery.value=savedName;
+  const details=field(locationForm,'Location details (optional)','textarea',{maxlength:'500',rows:'3',placeholder:'City and state','aria-describedby':'btd-location-help'});details.value=data.location_details||'';
+  locationForm.append(el('p','Visitors see everything in Location details when you share the cemetery name. For separate control, enter the street address and plot under Cemetery address and map below.',{id:'btd-location-help',class:'muted'}));
   const visibleLabel=el('label',null,{class:'check'}),visible=el('input',null,{type:'checkbox'});visible.checked=data.resting_public===true;visibleLabel.append(visible,el('span','Show this resting place on the public memorial'));locationForm.append(visibleLabel);
+  visible.setAttribute('data-resting-public','');
+  locationForm.append(el('p','Hiding or renaming the cemetery keeps the saved address, plot and map private until you approve sharing them again.',{class:'btd-help-note'}));
   for(const e of [cemetery,details,visible])e.disabled=!data.editable;
   restingPanel.append(locationForm);
   if(data.editable)restingPanel.append(button('Save resting place',()=>run(async mark=>{
-   if(visible.checked&&!cemetery.value.trim())throw Error('Enter a cemetery or resting place name before publishing.');
-   if(visible.checked&&!confirm('Make these resting place details visible to anyone who opens the public memorial?'))return;
-   const r=await client.rpc('btd_pilot_save_resting',{p_memorial_id:id,p_cemetery:cemetery.value.trim(),p_location:details.value.trim(),p_public:visible.checked,p_confirm:visible.checked});
+   if(!valid(current)||!restingPanel.isConnected)return;
+   const name=cemetery.value.trim(),general=details.value.trim(),share=visible.checked;
+   if(share&&!name)throw Error('Enter a cemetery or resting place name before publishing.');
+   const resetMap=!share||name!==savedName||data.resting_public!==true;
+   const notice='The separate address, plot and map stay private until you approve sharing them again.';
+   if(share&&!confirm('Share “'+name+'” and everything in Location details with anyone who opens this memorial?'+(general?'\n\n'+general:'')+(resetMap?'\n\n'+notice:'')))return;
+   const r=await client.rpc('btd_pilot_save_resting',{p_memorial_id:id,p_cemetery:name,p_location:general,p_public:share,p_confirm:share});
    if(r.error||r.data!==true)throw Error('Could not save the resting place. Please retry.');
-   if(valid(mark)){await showMemorial(id);say(visible.checked?'Resting place saved for public display.':'Resting place saved privately.');}
+   if(valid(mark)){await showMemorial(id);say((share?'Resting place saved for public display.':'Resting place saved privately.')+(resetMap?' '+notice:''));}
   })));
  }catch{if(valid(current)){mediaPanel.append(el('p','Could not load recording publication settings. Your recordings remain unchanged.'));restingPanel?.append(el('p','Could not load resting place settings. Please refresh.'));}}
 }
@@ -1261,15 +1269,28 @@ function advancedMedia(p,d,id,pub,extras){
 }
 function advancedResting(p,d,id,extras){
  const r=d.resting||{};
+ const savedName=(extras?.cemetery||'').trim();
+ const publicPlace=extras?.resting_public===true&&!!savedName;
  const {form,submit}=formFor(p,'Save address and map details',async mark=>{
+  if(!form.isConnected)return;
   if((lat.value==='')!==(lon.value===''))throw Error('Provide both latitude and longitude, or leave both blank.');
-  if(visible.checked&&!extras?.resting_public)throw Error('First save the main cemetery as public above.');
-  if(visible.checked&&!confirm('Share this cemetery address, plot and map coordinates publicly?'))return;
-  await parityCall('save_resting',{p_mid:id,p_address:address.value,p_plot:plot.value,p_lat:lat.value===''?null:Number(lat.value),p_lon:lon.value===''?null:Number(lon.value),p_visible:visible.checked,p_confirm:visible.checked});
-  if(valid(mark)){await showMemorial(id);say('Cemetery address and map details saved.');}
+  const share=visible.checked;
+  if(share){
+   if(!publicPlace)throw Error('First save the main cemetery as public above.');
+   // The two panels load independently. Confirm only the saved name still shown on this screen.
+   const section=p.closest('[data-section="resting"]');
+   const name=section?.querySelector('[data-resting-name]'),shown=section?.querySelector('[data-resting-public]');
+   if(!name||!shown||name.disabled||shown.disabled)throw Error('The resting place is unavailable. Refresh and try again.');
+   if(name.value.trim()!==savedName||!shown.checked)throw Error('Save the resting place above first. Then review the address, plot and map for the saved cemetery.');
+   const summary=[address.value.trim(),plot.value.trim(),lat.value?lat.value+', '+lon.value:''].filter(Boolean).join('\n');
+   if(!confirm('Share the address, plot and map coordinates for “'+savedName+'” with anyone who opens this memorial?'+(summary?'\n\n'+summary:'')))return;
+  }
+  const saved=await parityCall('save_resting',{p_mid:id,p_address:address.value,p_plot:plot.value,p_lat:lat.value===''?null:Number(lat.value),p_lon:lon.value===''?null:Number(lon.value),p_visible:share,p_confirm:share});
+  if(saved!==true)throw Error('Could not save the address and map details. Please retry.');
+  if(valid(mark)){await showMemorial(id);say(share?'Address and map details shared for “'+savedName+'”.':'Address and map details saved privately.');}
  });
  const address=parityField(form,'Cemetery street address','text',r.address,{maxlength:300}),plot=parityField(form,'Section / lot / burial plot','text',r.plot,{maxlength:200}),lat=parityField(form,'Latitude (optional)','number',r.latitude,{min:-90,max:90,step:'any'}),lon=parityField(form,'Longitude (optional)','number',r.longitude,{min:-180,max:180,step:'any'});
- const visible=parityCheck(form,'Share the address, plot and map coordinates on the public memorial',r.visible);submit();const preview=el('a','Preview map location',{target:'_blank',rel:'noopener noreferrer'});function link(){const q=lat.value&&lon.value?lat.value+','+lon.value:address.value.trim();preview.hidden=!q;if(q)preview.href='https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(q);}for(const x of [address,lat,lon])x.addEventListener('input',link);link();form.append(preview);
+ const visible=parityCheck(form,'Share the address, plot and map coordinates on the public memorial',publicPlace&&r.visible===true);submit();const preview=el('a','Preview map location',{target:'_blank',rel:'noopener noreferrer'});function link(){const q=lat.value&&lon.value?lat.value+','+lon.value:address.value.trim();preview.hidden=!q;if(q)preview.href='https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(q);}for(const x of [address,lat,lon])x.addEventListener('input',link);link();form.append(preview);
 }
 async function loadNoticePanel(id,p,current){
  try{
@@ -1774,7 +1795,7 @@ async function loadParityEnhancements(id,sections,overview,current,activity,sele
  }
  savedEntryDetails(parityPanel(sections.get('timeline'),'Advanced timeline details','Add a year-only or approximate milestone and link a photograph.'),selectors,id,'timeline');
  advancedMedia(parityPanel(sections.get('media'),'Photo and recording details','Give your photos, videos and voice recordings meaningful titles and dates.'),selectors,id,pubR.data,extrasR.data);
- if(sections.has('resting'))advancedResting(parityPanel(sections.get('resting'),'Cemetery address and map','Add a location, plot and exact map pin if known.'),d,id,extrasR.data);
+ if(sections.has('resting'))advancedResting(parityPanel(sections.get('resting'),'Cemetery address and map','These details have their own sharing setting. After you hide or rename the cemetery, review them before sharing again.'),d,id,extrasR.data);
  }
  const install=parityPanel(sections.get('settings'),'Add to Home Screen','Open your dashboard directly from your phone. On Android, use Chrome’s menu and choose Add to Home screen or Install. On iPhone, open in Safari, tap Share, then Add to Home Screen.');
  install.append(button('Install dashboard',async()=>{if(!btdInstallPrompt){say('Use the browser menu to add your dashboard to the Home Screen.');return;}const prompt=btdInstallPrompt;btdInstallPrompt=null;await prompt.prompt();},'secondary'));
