@@ -1278,22 +1278,45 @@ function advancedResting(p,d,id,extras){
  const {form,submit}=formFor(p,'Save address and map details',async mark=>{
   if(!form.isConnected)return;
   if((lat.value==='')!==(lon.value===''))throw Error('Provide both latitude and longitude, or leave both blank.');
+  feedback.textContent='';
   const share=visible.checked;
+  const submitted={address:address.value.trim(),plot:plot.value.trim(),latitude:lat.value===''?null:Number(lat.value),longitude:lon.value===''?null:Number(lon.value)};
   if(share){
+   if(!submitted.address&&!submitted.plot&&submitted.latitude===null){
+    feedback.textContent='There are no details to share. Enter the burial plot, an address or coordinates. To hide all three, uncheck sharing and save.';
+    plot.focus();say(feedback.textContent);return;
+   }
    if(!publicPlace)throw Error('First save the main cemetery as public above.');
    // The two panels load independently. Confirm only the saved name still shown on this screen.
    const section=p.closest('[data-section="resting"]');
    const name=section?.querySelector('[data-resting-name]'),shown=section?.querySelector('[data-resting-public]');
    if(!name||!shown||name.disabled||shown.disabled)throw Error('The resting place is unavailable. Refresh and try again.');
    if(name.value.trim()!==savedName||!shown.checked)throw Error('Save the resting place above first. Then review the address, plot and map for the saved cemetery.');
-   const summary=[address.value.trim(),plot.value.trim(),lat.value?lat.value+', '+lon.value:''].filter(Boolean).join('\n');
-   if(!confirm('Share the address, plot and map coordinates for “'+savedName+'” with anyone who opens this memorial?'+(summary?'\n\n'+summary:'')))return;
+   const summary=['Burial plot: '+(submitted.plot||'Not included'),'Street address: '+(submitted.address||'Not included'),'GPS: '+(submitted.latitude===null?'Not included':submitted.latitude+', '+submitted.longitude),'Directions: '+(submitted.latitude!==null?'Use GPS':submitted.address?'Use street address':'No map button')].join('\n');
+   if(!confirm('Share these details for “'+savedName+'” with anyone who opens this memorial?\n\n'+summary))return;
   }
-  const saved=await parityCall('save_resting_for_place',{p_mid:id,p_address:address.value,p_plot:plot.value,p_lat:lat.value===''?null:Number(lat.value),p_lon:lon.value===''?null:Number(lon.value),p_visible:share,p_confirm:share,p_expected_cemetery:savedName});
+  const saved=await parityCall('save_resting_for_place',{p_mid:id,p_address:submitted.address,p_plot:submitted.plot,p_lat:submitted.latitude,p_lon:submitted.longitude,p_visible:share,p_confirm:share,p_expected_cemetery:savedName});
   if(saved!==true)throw Error('Could not save the address and map details. Please retry.');
-  if(valid(mark)){await showMemorial(id);say(share?'Address and map details shared for “'+savedName+'”.':'Address and map details saved privately.');}
+  if(!valid(mark))return;
+  let stored;
+  try{stored=(await parityCall('owner',{p_mid:id}))?.resting;}catch{}
+  if(!valid(mark))return;
+  const coordMatches=(v,w)=>w===null?v==null||v==='':v!=null&&v!==''&&Math.abs(Number(v)-w)<0.0000001;
+  if(!stored||stored.visible!==share||String(stored.address??'').trim()!==submitted.address||String(stored.plot??'').trim()!==submitted.plot||
+     !coordMatches(stored.latitude,submitted.latitude)||!coordMatches(stored.longitude,submitted.longitude)){
+   feedback.textContent='We could not verify the saved details. Check the public page before sharing the link. Your entries are still here to review and save again.';
+   say(feedback.textContent);feedback.focus();return;
+  }
+  await showMemorial(id);
+  if(valid(mark))say(share?'Sharing details for “'+savedName+'”. Burial plot: '+(submitted.plot||'Not included')+'. '+(submitted.latitude!==null?'Directions use GPS.':submitted.address?'Directions use the street address.':'No address or map button.'):'Address and map details saved privately.');
  });
  const address=parityField(form,'Cemetery street address','text',r.address,{maxlength:300}),plot=parityField(form,'Section / lot / burial plot','text',r.plot,{maxlength:200}),lat=parityField(form,'Latitude (optional)','number',r.latitude,{min:-90,max:90,step:'any'}),lon=parityField(form,'Longitude (optional)','number',r.longitude,{min:-180,max:180,step:'any'});
+ plot.placeholder='Example: Section A, Row 3, Space 12';
+ plot.autocomplete='off';
+ const help=el('p','To share just a burial plot, enter it in Section / lot / burial plot. Leave the street address and both GPS fields blank.',{class:'btd-help-note'});
+ plot.closest('label').after(help);
+ const feedback=el('p','',{role:'alert',tabindex:'-1',class:'btd-help-note'});
+ form.append(feedback);
  const visible=parityCheck(form,'Share the address, plot and map coordinates on the public memorial',publicPlace&&r.visible===true);submit();const preview=el('a','Preview map location',{target:'_blank',rel:'noopener noreferrer'});function link(){const q=lat.value&&lon.value?lat.value+','+lon.value:address.value.trim();preview.hidden=!q;if(q)preview.href='https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(q);}for(const x of [address,lat,lon])x.addEventListener('input',link);link();form.append(preview);
 }
 async function loadNoticePanel(id,p,current){
