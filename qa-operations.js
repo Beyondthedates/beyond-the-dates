@@ -29,6 +29,8 @@ const messages={assign:'Pairing saved. Print the private card now. The code appe
  reopen:'Previous checks cleared. Verify the tag and printed materials again.',
  ship:'Simulation saved. No package or notification was sent.'};
 let client,epoch=0,busy=false,idle=0,last=0;
+// Never queue a second clipboard write, including while moving between orders.
+let copyingAddress=false;
 function el(type,t,cls){const v=document.createElement(type);if(t)v.textContent=t;if(cls)v.className=cls;return v;}
 const note=t=>el('p',t,'muted');
 function btn(t,name,fn,cls='secondary'){
@@ -121,16 +123,56 @@ function printTools(o,code){
  confirmStep(p,o,'replace','Replace a lost or misprinted card','This cancels the previous code. Keep the existing tag and visitor URL.','Issue replacement');
 }
 function program(o){
- const p=panel('Program the NFC tag','Match serial '+o.tag+'. In NFC Tools, clear the pending write list. Add one URL record and write it to this TEST tag only.');
- p.append(el('p',o.visitor_url,'url'));
- const result=note('');
- p.append(btn('Copy visitor URL','copy',async()=>{
-  try{await navigator.clipboard.writeText(o.visitor_url);result.textContent='Visitor URL copied.';}
-  catch{result.textContent='Press and hold the URL above to copy it.';}
- }),result,note('Use https:// once. If the app supplies it, paste only the rest. Never write the setup address or private code. Leave the tag unlocked for testing.'));
+ const p=panel('Program the NFC tag','Match serial '+o.tag+'. Clear the old records from the Write list in NFC Tools. Add one URL / URI record.');
+ const url=o.visitor_url;
+ if(typeof url!=='string'||!/^https:\/\/beyondthedates\.life\/qa-visit\.html\?device=[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(url)){
+  p.append(el('p','Stop. The TEST visitor address could not be confirmed. Refresh the order before writing.','error'));
+  return;
+ }
+ // Only shorten clipboard text for the split URL field. QR codes and read-back always use the complete URL.
+ const address=url.slice('https://'.length);
+ const full=el('details');
+ full.append(el('summary','Need the full link including https://?'),el('p',url,'url'));
+ const copyButtons=[];
+ let lastResult;
+ function copyButton(parent,nfc){
+  const value=nfc?address:url;
+  const result=el('div');result.setAttribute('role','status');
+  const b=btn(nfc?'Copy for NFC Tools':'Copy full visitor URL',nfc?'copy-nfc':'copy',async()=>{
+   lastResult?.replaceChildren();lastResult=result;
+   if(copyingAddress){
+    result.append(el('p','Another copy is still in progress. Wait, then tap again for '+o.ref+'.','error'));
+    return;
+   }
+   copyingAddress=true;
+   copyButtons.forEach(button=>button.disabled=true);
+   try{
+    await navigator.clipboard.writeText(value);
+    if(lastResult!==result||!b.isConnected)return;
+    const message=nfc?'Copied without https://. Paste into the lower box.':'Full link copied. Use only in a field with no prefix.';
+    result.append(el('p',message+' Check '+o.ref+' ends in '+url.slice(-8)+'.','done'));
+   }catch{
+    if(lastResult!==result||!b.isConnected)return;
+    const field=el('input');field.type='text';field.readOnly=true;field.value=value;
+    const label=el('label','Copy failed for '+o.ref+'. '+(nfc?'Copy this text without https:// for the lower box.':'Copy this full link including https://.'));
+    label.append(field);result.append(label);
+    field.focus();field.select();field.setSelectionRange(0,value.length);
+   }finally{
+    copyingAddress=false;
+    copyButtons.forEach(button=>button.disabled=false);
+   }
+  },nfc?'':'secondary');
+  copyButtons.push(b);
+  parent.append(b,result);
+ }
+ p.append(el('p','If NFC Tools shows https:// beside EDIT, leave it there. Paste the address below it, starting with beyondthedates.life/.'));
+ copyButton(p,true);
+ p.append(note('Before writing, check for one https:// and a link ending in '+url.slice(-8)+'. Keep the private code off the tag and leave this TEST tag unlocked.'));
+ copyButton(full,false);
+ p.append(full);
 }
 function verify(o){
- const p=panel('Check the tag and prints','Use Read in NFC Tools again. Copy the actual link from the tag. Scan each printed QR and copy its destination without signing in. Never enter the code on the activation page during this check.');
+ const p=panel('Check the tag and prints','Use Read in NFC Tools. Copy the full URL from the tag, including https://. Scan each printed QR and copy its destination without signing in. Never enter the code on the activation page during this check.');
  form(p,'Verify matches','verify',o,add=>{
   add('tag','Read-back serial number');add('nfc','URL read from the tag','https://…','url');
   add('setup','Setup QR on the card','https://…','url');
