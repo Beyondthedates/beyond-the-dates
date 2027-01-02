@@ -141,16 +141,30 @@ function renderRecoveryMemorial(d,mark){const p=panel('Your saved memories','Dow
  const url=URL.createObjectURL(new Blob([JSON.stringify(content,null,2)],{type:'application/json'}));urls.push(url);p.append(el('a','Download written memories',{href:url,download:'memorial-written-memories.json'}));
  const m=panel('Photos, videos and voice recordings','Choose Save a copy beneath a memory to keep the original on your device.');renderMediaFiles(m,d,mark);p.append(button('Download complete memorial ZIP',()=>run(stamp=>downloadMemorialArchive(d.id,stamp))));
 }
+// A broader service worker can also match this URL. Only use the TEST dashboard registration.
+function isTestPushRegistration(reg){
+ return reg?.scope===new URL('/qa-activate.html',location.origin).href &&
+  reg.active?.scriptURL===new URL('/qa-worker.js',location.origin).href;
+}
+async function testPushSubscription(reg){
+ if(!reg)return null;
+ if(!isTestPushRegistration(reg))throw Error('Could not verify this TEST dashboard. Refresh the page and try again.');
+ return reg.pushManager.getSubscription();
+}
+function pushHelp(){
+ return 'This browser does not currently support push notifications. On Android, open this dashboard in Chrome and check site permissions. On iPhone, add the site to your Home Screen and open it there.';
+}
 async function reminderPreferences(giftsPanel,mark){try{const data=await rpc('delivery_preferences_get');if(!valid(mark)||!root.contains?.(giftsPanel))return;const p=panel('Preservation reminders','In-app reminders are always retained. Optional email and device notices may be enabled or disabled by you.');
  const email=el('p',data.email_available?(data.email_enabled?'Email reminders enabled':'Email reminders disabled'):'Email delivery is not available yet.');p.append(email);
  if(data.email_available)p.append(button(data.email_enabled?'Turn off email reminders':'Turn on email reminders',()=>run(async m=>{await rpc('delivery_email_set',{p_enabled:!data.email_enabled});if(valid(m))await boot();}),'secondary'));
  if(!data.push_available){p.append(el('p','Device reminders are not available yet.'));return;}
- if(!('serviceWorker' in navigator)||!('PushManager' in window)||!('Notification' in window)){p.append(el('p','On iPhone, add this page to your Home Screen and open it there to enable device reminders.'));return;}
+ if(!('serviceWorker' in navigator)||!('PushManager' in window)||!('Notification' in window)){p.append(el('p',pushHelp()));return;}
  const k=await rpc('customer_push_key');if(!valid(mark)||!root.contains?.(giftsPanel)||!k?.public_key)return;
- const push=button('Enable device reminders',()=>{const permission=Notification.requestPermission();run(async m=>{if(await permission!=='granted')throw Error('Notifications were not allowed on this device.');await navigator.serviceWorker.register('/qa-worker.js',{scope:'/qa-activate.html'});const registration=await Promise.race([navigator.serviceWorker.ready,new Promise((_,reject)=>setTimeout(()=>reject(Error('Device reminder setup timed out. Please retry.')),10000))]);if(!registration.scope.endsWith('/qa-activate.html'))throw Error('Unexpected reminder scope.');let sub=await registration.pushManager.getSubscription();
+ const push=button('Enable device reminders',()=>{const permission=Notification.requestPermission();run(async m=>{if(await permission!=='granted')throw Error('Notifications were not allowed on this device.');await navigator.serviceWorker.register('/qa-worker.js',{scope:'/qa-activate.html'});const registration=await Promise.race([navigator.serviceWorker.ready,new Promise((_,reject)=>setTimeout(()=>reject(Error('Device reminder setup timed out. Please retry.')),10000))]);if(!isTestPushRegistration(registration))throw Error('Could not verify this TEST dashboard. Refresh the page and try again.');let sub=await registration.pushManager.getSubscription();
  if(!sub){const key=k.public_key.replace(/-/g,'+').replace(/_/g,'/');const bytes=Uint8Array.from(atob(key+'='.repeat((4-key.length%4)%4)),c=>c.charCodeAt(0));sub=await registration.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:bytes});}
- const j=sub.toJSON();try{await rpc('delivery_push_set',{p_endpoint:j.endpoint,p_p256dh:j.keys.p256dh,p_auth:j.keys.auth,p_enabled:true});}catch(e){await sub.unsubscribe().catch(()=>{});throw e;}if(valid(m)){say('Device reminders enabled.');await boot();}});},'secondary');p.append(push);
- p.append(button('Turn off reminders on this device',()=>run(async m=>{const registration=await navigator.serviceWorker.getRegistration('/qa-activate.html');const sub=await registration?.pushManager.getSubscription();if(!sub){say('No current subscription on this device.');return;}const j=sub.toJSON();await rpc('delivery_push_set',{p_endpoint:j.endpoint,p_p256dh:j.keys.p256dh,p_auth:j.keys.auth,p_enabled:false});await sub.unsubscribe();if(valid(m)){say('Device reminders disabled.');await boot();}}),'secondary'));
+ // Preservation shares this registration with other memorials and visitor alerts.
+ const j=sub.toJSON();await rpc('delivery_push_set',{p_endpoint:j.endpoint,p_p256dh:j.keys.p256dh,p_auth:j.keys.auth,p_enabled:true});if(valid(m)){say('Device reminders enabled.');await boot();}});},'secondary');p.append(push);
+ p.append(button('Turn off reminders on this device',()=>run(async m=>{const registration=await navigator.serviceWorker.getRegistration('/qa-activate.html');const sub=await testPushSubscription(registration);if(!sub){say('No current subscription on this device.');return;}const j=sub.toJSON();await rpc('delivery_push_set',{p_endpoint:j.endpoint,p_p256dh:j.keys.p256dh,p_auth:j.keys.auth,p_enabled:false});if(valid(m)){say('Device reminders disabled.');await boot();}}),'secondary'));
  }catch{/* optional provider configuration must not prevent memorial recovery */}}
 function renderChoices(gifts){clear();addAccount();const p=panel('Your memorials');p.setAttribute('data-owner-list','');for(const g of gifts){const row=el('div',null,{class:'row'});row.append(el('strong',g.name),el('p','Preservation through '+preservationDate(g.preservation_until),{class:'muted'}),button('Open memorial',()=>run(()=>showMemorial(g.memorial_id))));p.append(row);}p.append(button('Activate another gift',renderClaim,'secondary'));
  const mark=epoch;reminderPreferences(p,mark);client.rpc('btd_private_my_preservation_notices').then(({data,error})=>{if(!valid(mark)||!Array.isArray(data)||error||!data.length)return;const section=panel('Preservation reminders','Renewals are arranged in person; no automatic charges.');for(const n of data){const row=el('div',null,{class:'row'});const gift=gifts.find(g=>g.memorial_id===n.memorial_id);row.append(el('strong',gift?.name||'Your memorial'),el('p',noticeLabels[n.milestone_days]||'Preservation reminder'),el('p','Preservation through '+preservationDate(n.preservation_until)));if(!n.read_at)row.append(button('Mark as read',()=>run(async m=>{const result=await rpc('read_preservation_notice',{p_notice:n.id});if(result?.read&&valid(m)){await boot();say('Reminder marked as read.');}}),'secondary'));section.append(row);}}).catch(()=>{});
@@ -230,8 +244,9 @@ function focusActivity(el){
  el.focus({preventScroll:true});
  el.scrollIntoView({block:'start',behavior:'instant'});
 }
+let quickRefreshEpoch=null;
 function routeNotification(){
- if(!notificationPending||busy||recovery||!alertGifts||document.querySelector('dialog[open]'))return;
+ if(!notificationPending||busy||recovery||quickRefreshEpoch===epoch||!alertGifts||document.querySelector('dialog[open]'))return;
  notificationPending=false;
  const gifts=alertGifts;
  if(!gifts.length){say('No owned memorials are available for notifications on this account.');return;}
@@ -275,7 +290,7 @@ if('serviceWorker' in navigator){
  });
  // Update only an existing TEST worker, without prompting for permission.
  navigator.serviceWorker.getRegistration('/qa-activate.html').then(reg=>{
-  if(reg?.active?.scriptURL===worker.href)return reg.update();
+  if(isTestPushRegistration(reg))return reg.update();
  }).catch(()=>{});
 }
 
@@ -789,45 +804,89 @@ const baseAuthRender=renderAuth;
 renderAuth=function(mode,initialEmail){const h=document.querySelector('.hero h1');if(h)h.textContent='Your Gift of Remembrance';return baseAuthRender(mode,initialEmail);}
 
 /* Per-memorial, per-device visitor notifications. No permission request occurs until the owner taps Enable. */
+// Only the server-confirmed preferences for this active panel can enable reminder-only delivery.
+const savedPhonePreferences=new WeakMap();
 async function loadPilotPushControls(id,p,current){
+ const active=()=>valid(current)&&p.isConnected;
+ const intro=p.querySelector('p');
+ function disable(endpoint){
+  return button('Turn off visitor notifications on this device',()=>run(async mark=>{
+   if(!active())return;
+   const sub=await testPushSubscription(await navigator.serviceWorker.getRegistration('/qa-activate.html'));
+   if(!active())return;
+   if(!sub||sub.endpoint!==endpoint)throw Error('This phone’s registration has changed. Refresh before turning alerts off.');
+   const r=await client.rpc('btd_pilot_push_device_set',{p_memorial_id:id,p_endpoint:endpoint,p_p256dh:null,p_auth:null,p_candles:false,p_memories:false,p_enabled:false});
+   if(r.error||r.data!==true)throw Error('Unable to turn off notifications.');
+   if(valid(mark)){await showMemorial(id);say('Visitor notifications turned off for this device.');}
+  }),'secondary');
+ }
+ let knownEndpoint;
+ function unknown(){
+  if(!active())return;
+  intro.textContent='We could not check your saved settings. Alerts may still be on.';
+  const retry=button('Retry',()=>{
+   if(!active())return;
+   retry.remove();stop?.remove();intro.textContent='Checking phone notification settings…';
+   loadPilotPushControls(id,p,current);
+  },'secondary');
+  const stop=knownEndpoint?disable(knownEndpoint):null;
+  p.append(retry);if(stop)p.append(stop);
+ }
+
  try{
   const {data,error}=await client.rpc('btd_pilot_push_owner_status',{p_memorial_id:id});
   if(!valid(current)||!p.isConnected)return;
-  if(error||!data?.available){p.querySelector('p').textContent='Phone alerts are not available for this memorial yet. You can still review visitor activity above.';return;}
+  if(error||typeof data?.available!=='boolean')return unknown();
+  if(!data.available){p.querySelector('p').textContent='Phone alerts are not available for this memorial yet. You can still review visitor activity above.';return;}
   const info=p.querySelector('p');if(info)info.textContent=isLiving(id)?'Enable this phone for visitor alerts and optional birthday and family notifications.':'Enable this phone for visitor alerts and optional birthday, remembrance and family notifications.';
-  if(!('serviceWorker' in navigator)||!('PushManager' in window)||!('Notification' in window)){p.append(el('p','This browser does not currently support push notifications. On iPhone, add the site to your Home Screen and open it there.'));return;}
+  if(!('serviceWorker' in navigator)||!('PushManager' in window)||!('Notification' in window)){p.append(el('p',pushHelp()));return;}
   let registration=await navigator.serviceWorker.getRegistration('/qa-activate.html');
-  let sub=await registration?.pushManager.getSubscription();
+  let sub=await testPushSubscription(registration);
   let state={enabled:false,candles:true,memories:true};
   if(sub){
-   const result=await client.rpc('btd_pilot_push_device_status',{p_memorial_id:id,p_endpoint:sub.endpoint});if(!result.error&&result.data)state=result.data;
+   knownEndpoint=sub.endpoint;
+   const result=await client.rpc('btd_pilot_push_device_status',{p_memorial_id:id,p_endpoint:knownEndpoint});
+   if(result.error||['enabled','candles','memories'].some(k=>typeof result.data?.[k]!=='boolean'))return unknown();
+   state=result.data;
   }
   if(!valid(current)||!p.isConnected)return;
-  p.append(el('p',state.enabled&&Notification.permission==='granted'?'Visitor notifications enabled on this device.':'Visitor notifications are not enabled on this device.',{class:'btd-help-note'}));
+  p.append(el('p',state.enabled&&Notification.permission==='granted'?
+   (state.candles||state.memories?'Visitor notifications enabled on this device.':'Candle and memory alerts are off. This phone is enabled for selected reminders only.'):
+   'Visitor notifications are not enabled on this device.',{class:'btd-help-note'}));
   const preference=(label,value)=>{const row=el('label',null,{class:'check'});const input=el('input',null,{type:'checkbox'});input.checked=value;row.append(input,el('span',label));p.append(row);return input;};
   const candles=preference('New candles',state.candles!==false),memories=preference('New memories awaiting approval',state.memories!==false);
   p.append(button(state.enabled?'Save notification preferences':'Enable phone notifications',()=>{
-   if(!candles.checked&&!memories.checked){say('If you want only anniversary or family alerts, first enable their phone delivery under Notification preferences.');}
+   if(busy||!active())return;
+   const wantsCandles=candles.checked,wantsMemories=memories.checked;
+   if(!wantsCandles&&!wantsMemories){
+    const preferences=savedPhonePreferences.get(p.closest('[data-section=notifications]'));
+    if(!preferences){say('Use Refresh activity to check your saved reminder settings before enabling reminders only.');return;}
+    if(preferences.send_push!==true||![preferences.birthday,preferences.remembrance,preferences.family].includes(true)){
+     say('Select a visitor alert, or save a reminder and phone delivery under Notification preferences first.'+(state.enabled?' To stop phone alerts here, use Turn off visitor notifications on this device.':''));return;
+    }
+   }
    const permission=Notification.permission==='granted'?Promise.resolve('granted'):Notification.requestPermission();
    run(async mark=>{
     if(await permission!=='granted')throw Error('Notifications were not allowed. Check the browser and phone notification settings.');
     await navigator.serviceWorker.register('/qa-worker.js',{scope:'/qa-activate.html'});
     registration=await Promise.race([navigator.serviceWorker.ready,new Promise((_,reject)=>setTimeout(()=>reject(Error('Notification setup timed out. Please retry.')),12000))]);
-    if(!registration.scope.endsWith('/qa-activate.html'))throw Error('Unexpected service worker scope.');
+    if(!isTestPushRegistration(registration))throw Error('Could not verify this TEST dashboard. Refresh the page and try again.');
     sub=await registration.pushManager.getSubscription();
+    if(!active())return;
+    if(sub?.endpoint!==knownEndpoint)throw Error('This phone’s registration has changed. Refresh to review your settings.');
     if(!sub){const key=data.public_key.replace(/-/g,'+').replace(/_/g,'/');const bytes=Uint8Array.from(atob(key+'='.repeat((4-key.length%4)%4)),c=>c.charCodeAt(0));sub=await registration.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:bytes});}
+    if(!active())return;
+    if(!isTestPushRegistration(registration))throw Error('Could not verify this TEST dashboard. Refresh the page and try again.');
+    knownEndpoint=sub.endpoint;
     const j=sub.toJSON();if(!j.keys?.p256dh||!j.keys?.auth)throw Error('Could not read this phone’s notification subscription.');
-    const r=await client.rpc('btd_pilot_push_device_set',{p_memorial_id:id,p_endpoint:j.endpoint,p_p256dh:j.keys.p256dh,p_auth:j.keys.auth,p_candles:candles.checked,p_memories:memories.checked,p_enabled:true});
+    const r=await client.rpc('btd_pilot_push_device_set',{p_memorial_id:id,p_endpoint:j.endpoint,p_p256dh:j.keys.p256dh,p_auth:j.keys.auth,p_candles:wantsCandles,p_memories:wantsMemories,p_enabled:true});
     if(r.error||r.data!==true)throw Error('Unable to save notification settings. Please retry.');
     if(valid(mark)){await showMemorial(id);say('Visitor notification preferences saved on this device.');}
    });
   }));
-  if(state.enabled)p.append(button('Turn off visitor notifications on this device',()=>run(async mark=>{
-    if(!sub)return;const r=await client.rpc('btd_pilot_push_device_set',{p_memorial_id:id,p_endpoint:sub.endpoint,p_p256dh:null,p_auth:null,p_candles:false,p_memories:false,p_enabled:false});
-    if(r.error||r.data!==true)throw Error('Unable to turn off notifications.');if(valid(mark)){await showMemorial(id);say('Visitor notifications turned off for this device.');}
-  }),'secondary'));
+  if(state.enabled)p.append(disable(knownEndpoint));
   p.append(el('p','Several tributes arriving close together may be grouped into fewer alerts. All candles and memories remain in Visitor Tributes. No visitor content or names are included in phone alerts.',{class:'muted'}));
- }catch{if(valid(current)&&p.isConnected)p.append(el('p','Notification settings could not be loaded. You can still review all visitor tributes here.'));}
+ }catch{unknown();}
 }
 
 /* Explicitly opt-in video/voice public selections and resting place visibility. */
@@ -1828,7 +1887,9 @@ function bindActivity({id,current,sections,select,notifications,summary,tributes
   ]);
   if(!live()||request!==version)return;
   if(activity.status==='fulfilled'&&activity.value!==initial)renderSummary(activity.value);
-  if(notices.status==='fulfilled'&&notices.value)renderInbox(notices.value);
+  if(notices.status==='fulfilled'&&notices.value){
+   savedPhonePreferences.set(group,notices.value.prefs||null);renderInbox(notices.value);
+  }else savedPhonePreferences.delete(group);
   const ok=activity.status==='fulfilled'&&notices.status==='fulfilled'&&!!notices.value;
   message.hidden=ok;
   message.textContent=ok?'':'Some activity could not be refreshed. Tap Refresh activity to try again.';
@@ -2735,8 +2796,24 @@ async function loadParityEnhancements(id,sections,overview,current,activity,sele
  advancedMedia(parityPanel(sections.get('media'),'Photo and recording details','Give your photos, videos and voice recordings meaningful titles and dates.'),selectors,id,pub,extras);
  if(extras&&sections.has('resting'))advancedResting(parityPanel(sections.get('resting'),'Cemetery address and map','These details have their own sharing setting. After you hide or rename the cemetery, review them before sharing again.'),d,id,extras);
  }
- const install=parityPanel(sections.get('settings'),'Add to Home Screen','Open your dashboard directly from your phone. On Android, use Chrome’s menu and choose Add to Home screen or Install. On iPhone, open in Safari, tap Share, then Add to Home Screen.');
- install.append(button('Install dashboard',async()=>{if(!btdInstallPrompt){say('Use the browser menu to add your dashboard to the Home Screen.');return;}const prompt=btdInstallPrompt;btdInstallPrompt=null;await prompt.prompt();},'secondary'));
+ if(!btdAppInstalled&&!window.matchMedia?.('(display-mode: standalone)').matches&&!navigator.standalone){
+  const install=parityPanel(sections.get('settings'),'Add to Home Screen');
+  install.dataset.testInstall='true';
+  const identity=el('div',null,{style:'display:flex;align-items:center;gap:12px;margin:12px 0'});
+  identity.append(el('img',null,{alt:'',width:52,height:52,src:'./btd-memorial-icon-192.png'}),el('strong','TEST Memorials'));
+  const apple=/iPhone|iPad|iPod/.test(navigator.userAgent)||(navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+  const iosHelp='On iPhone or iPad, open this dashboard in Safari, tap Share, then Add to Home Screen.';
+  const fallback=apple?iosHelp:'Choose Install in the Chrome browser menu. If you only see Create shortcut, the icon may have a Chrome badge.';
+  install.append(identity);
+  if(!apple)install.append(el('p',androidInstallHelp));
+  if(apple||!/Android/.test(navigator.userAgent))install.append(el('p',iosHelp));
+  install.append(button('Install dashboard',async()=>{
+   const prompt=btdInstallPrompt;
+   if(!prompt){say(fallback);return;}
+   btdInstallPrompt=null;
+   try{await prompt.prompt();}catch{if(install.isConnected)say(fallback);}
+  },'secondary'));
+ }
  const storage=parityPanel(sections.get('settings'),'Storage & memorial backup','Keep a private copy of saved memories. New ZIP backups exclude Trash and pending submissions.');
  btdPlanPanel(storage,saved,current);
  storage.append(button('Download complete memorial ZIP',()=>run(async mark=>{if(!confirm('Download a private archive of saved memorial information and original media? Large backups may take time and use mobile data.'))return;await downloadMemorialArchive(id,mark);})));
@@ -2745,7 +2822,13 @@ async function loadParityEnhancements(id,sections,overview,current,activity,sele
  }catch{if(valid(current)&&overview.isConnected)overview.append(el('p','Some advanced settings could not be loaded. Refresh to try again. Your existing memorial content remains saved.',{class:'btd-help-note'}));}
 }
 
-let btdInstallPrompt=null;
+const androidInstallHelp='On Android, open this dashboard in Chrome. Choose Install in Chrome’s menu. You may see “Add to Home screen” first. “Create shortcut” can show a Chrome badge.';
+let btdInstallPrompt=null,btdAppInstalled=false;
+window.addEventListener('appinstalled',()=>{
+ btdAppInstalled=true;btdInstallPrompt=null;
+ const panel=root.querySelector('[data-test-install]');
+ if(panel){panel.remove();say('TEST Memorials installed. Look for the gold tree on your Home Screen.');}
+});
 window.addEventListener('beforeinstallprompt',event=>{event.preventDefault();btdInstallPrompt=event;});
 if('serviceWorker' in navigator)navigator.serviceWorker.register('/qa-worker.js',{scope:'/qa-activate.html'}).catch(()=>{});
 
@@ -2999,10 +3082,16 @@ async function openOwnerQuickStart(id,current,select,overview,ownerGallery){
   disposed=true;cleanup();observer.disconnect();window.removeEventListener('pagehide',dispose);dialog.close();dialog.remove();
   if(persisted&&valid(current)){
    memorialSections.set(id,'home');
-   await refreshAfterContribution(current,()=>showMemorial(id),done?'Quick Start complete. Your saved changes are private until you publish.':'Progress saved. Continue Quick Start whenever you’re ready.');
+   quickRefreshEpoch=current;
+   try{await refreshAfterContribution(current,()=>showMemorial(id),done?'Quick Start complete. Your saved changes are private until you publish.':'Progress saved. Continue Quick Start whenever you’re ready.');}
+   finally{if(quickRefreshEpoch===current)quickRefreshEpoch=null;}
   }
   else if(valid(current)){const launch=overview.querySelector('.btd-quick-launch');if(launch)launch.textContent=done?'Open Quick Start':step>0?'Continue Quick Start':'Open Quick Start';if(done)say('Quick Start complete.');}
   if(returnToTop&&valid(current))dashboardTop(current);
+  // The removed dialog cannot bubble its close event. Wait for the dashboard and any explicit navigation.
+  if(notificationPending)setTimeout(()=>{
+   if(valid(current)&&activityView?.id===id&&activityView.live())routeNotification();
+  },0);
  };
  function dispose(event){if(disposed||(event?.persisted&&step===1))return;disposed=true;cleanup();observer.disconnect();window.removeEventListener('pagehide',dispose);}
  const observer=new MutationObserver(()=>{if(!dialog.isConnected)dispose();});observer.observe(root,{childList:true,subtree:true});
@@ -3013,7 +3102,11 @@ async function openOwnerQuickStart(id,current,select,overview,ownerGallery){
  function advance(n){if(!active())return;step=n;quickStartRemember(id,n);draw();}
  function back(){if(working||step<=0)return;if(dirty()&&!confirm('Discard the unsaved change on this step?'))return;advance(step-1);}
  function stepButton(label,fn,cls=''){return button(label,fn,cls);}
- function moveTo(key){close(true,true,false).then(()=>{if(!valid(current))return;const section=[...root.querySelectorAll('.btd-owner-nav button')].find(b=>b.textContent.trim()===key);section?.click();});}
+ function moveTo(key){
+  if(working||!active())return;
+  // A section the owner just picked takes priority over an earlier tap. The notice stays unread.
+  notificationPending=false;
+  close(true,true,false).then(()=>{if(!valid(current))return;const section=[...root.querySelectorAll('.btd-owner-nav button')].find(b=>b.textContent.trim()===key);section?.click();});}
  async function saveStory(fields){
   const latest=await read();
   for(const k of Object.keys(fields)){if((latest[k]||'')!==(saved[k]||'')&&(latest[k]||'')!==(fields[k]||''))throw Error('This memorial was edited elsewhere. Close and reopen Quick Start before saving.');}
