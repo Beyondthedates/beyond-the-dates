@@ -87,6 +87,10 @@
   style.textContent+='\n.btd-gallery-view img{touch-action:pan-y pinch-zoom;max-height:55dvh;min-height:100px;user-select:none;-webkit-user-drag:none}.btd-gallery-view .btd-gallery-controls{position:sticky;bottom:0;background:#11100e;padding:9px 0;z-index:1}.btd-gallery-view .btd-gallery-controls button{flex:1 1 85px;min-height:48px}.btd-gallery-state,.btd-gallery-hint{font-size:.9rem;color:#f0d7a1;margin:6px 0}.btd-gallery-state:empty,.btd-gallery-hint:empty,.btd-gallery-view [hidden]{display:none!important}';
   style.textContent+='\n.btd-personal-tribute{white-space:pre-wrap;font-style:italic}.btd-timeline-photo{display:block;width:100%;max-height:330px;object-fit:contain;border:1px solid #9b8050;border-radius:8px;margin-top:12px}.btd-gallery-caption{display:block;padding:6px;color:#f0d7a1;font-size:.9rem}.btd-family-portrait{display:block;width:68px;height:68px;object-fit:cover;border-radius:50%;border:2px solid #bf9f62;margin:0 auto 8px}';
   style.textContent+=`
+    .btd-awaiting{max-width:36rem;margin:clamp(24px,9vh,84px) auto;text-align:center;padding:clamp(26px,6vw,54px) clamp(18px,5vw,46px);background:#191611;border:1px solid #a98b54;border-radius:16px;overflow-wrap:anywhere}
+    .btd-awaiting h1{margin:0;font:normal clamp(1.9rem,7vw,2.65rem)/1.16 Georgia,serif;text-wrap:balance}
+    .btd-awaiting h1::after{content:"";display:block;width:3rem;height:1px;background:#ab8b54;margin:20px auto}
+    .btd-awaiting p{margin:0;color:#f8efdd;font-size:1.125rem;line-height:1.6;text-wrap:pretty}
     .btd-family-subject{border:1px solid #c5a66c;border-radius:8px;text-align:center;font:bold 1.35rem Georgia,serif;color:#f1ce86;padding:16px;overflow-wrap:anywhere}
     #btd-family-tree [hidden]{display:none!important}
     #btd-family-tree .btd-family-person{position:relative}
@@ -189,6 +193,16 @@
       }
       main.replaceChildren(box);
     }
+    function awaitingActivation(){
+      const box=make('section');
+      box.className='btd-awaiting';
+      box.setAttribute('role','status');
+      const title='Your Keepsake Awaits';
+      make('h1',title,box);
+      make('p','This keepsake has not yet been activated. Please scan the QR code on the activation card included in your package to begin creating your memorial.',box);
+      document.title=title+' | Beyond the Dates';
+      main.replaceChildren(box);
+    }
     function cancel(){
       clearTimeout(timer);
       const old=checking;checking=null;old?.abort();
@@ -208,7 +222,7 @@
       const request={...opts,signal};
       if(body)Object.assign(request,{method:'POST',headers:{apikey:TRIBUTE_KEY,'Content-Type':'application/json'},body:JSON.stringify(body)});
       const response=await fetch(url,request);
-      if(!response.ok)throw Error('Unavailable');
+      if(!response.ok)throw Object.assign(Error('Unavailable'),{status:response.status});
       return response.json();
     }
     // A recording or a family connection may have been withdrawn while
@@ -233,7 +247,19 @@
         if(!view)screen(false);
         let d,visitorKind,changed=false;
         if(full||!view){
-          d=await json(endpoint,signal);
+          try{
+            d=await json(endpoint,signal);
+          }catch(error){
+            // A missing public profile can also mean a private or revoked keepsake.
+            if(error.status!==404||checking!==request||signal.aborted)throw error;
+            stop(true);screen(false);
+            const rows=await json(rpcRoot+'lookup_device',signal,{p_public_id:device});
+            if(checking!==request||signal.aborted)return;
+            if(!Array.isArray(rows)||rows.length!==1||rows[0]?.portal_status!=='activation_required'||
+               rows[0].memorial_public_id!==null||Object.keys(rows[0]).length!==2)throw error;
+            awaitingActivation();
+            return;
+          }
           if(!d||typeof d.name!=='string'||typeof d.biography!=='string'||!Array.isArray(d.timeline)||!Array.isArray(d.photos))throw Error('Unavailable');
           if(checking!==request)return;
           const parked=view&&!view.section.isConnected?view:null;
