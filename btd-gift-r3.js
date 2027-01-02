@@ -141,7 +141,7 @@ function renderRecoveryMemorial(d,mark){const p=panel('Your saved memories','Dow
  for(const e of entries){const r=el('div',null,{class:'row'});r.append(el('strong',e.title),el('p',[e.kind,displayTypedDate(e.event_date),e.details].filter(Boolean).join(' · ')));p.append(r);}
  const content={name:d.full_name,birth_date:d.birth_date,death_date:d.death_date,biography:d.biography,entries};
  const url=URL.createObjectURL(new Blob([JSON.stringify(content,null,2)],{type:'application/json'}));urls.push(url);p.append(el('a','Download written memories',{href:url,download:'memorial-written-memories.json'}));
- const m=panel('Photos, videos and voice recordings','Choose Save a copy beneath a memory to keep the original on your device.');renderMediaFiles(m,d,mark);p.append(button('Download complete memorial ZIP',()=>run(async stamp=>{const metadata=await parityCall('owner',{p_mid:d.id});await downloadMemorialArchive(d.id,metadata,stamp);})));
+ const m=panel('Photos, videos and voice recordings','Choose Save a copy beneath a memory to keep the original on your device.');renderMediaFiles(m,d,mark);p.append(button('Download complete memorial ZIP',()=>run(stamp=>downloadMemorialArchive(d.id,stamp))));
 }
 async function reminderPreferences(giftsPanel,mark){try{const data=await rpc('delivery_preferences_get');if(!valid(mark)||!root.contains?.(giftsPanel))return;const p=panel('Preservation reminders','In-app reminders are always retained. Optional email and device notices may be enabled or disabled by you.');
  const email=el('p',data.email_available?(data.email_enabled?'Email reminders enabled':'Email reminders disabled'):'Email delivery is not available yet.');p.append(email);
@@ -1865,19 +1865,145 @@ async function loadGuardianPanel(id,p,current,refresh){
 const ZIP_CRC_TABLE=(()=>{const a=new Uint32Array(256);for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xedb88320^(c>>>1):c>>>1;a[n]=c>>>0;}return a;})();
 function zipCRC(bytes){let c=0xffffffff;for(const b of bytes)c=ZIP_CRC_TABLE[(c^b)&255]^(c>>>8);return (c^0xffffffff)>>>0;}
 function zipRecord(size){const a=new Uint8Array(size),v=new DataView(a.buffer);return {a,u16:(i,n)=>v.setUint16(i,n,true),u32:(i,n)=>v.setUint32(i,n,true)};}
-async function downloadMemorialArchive(id,d,mark){
- const saved=await rpc('editor',{p_memorial:id});if(!saved||saved.id!==id)throw Error('Could not load memorial for backup.');
- const [pub,family,extras,tributes]=await Promise.all(['my_publication','owner_family','owner_extras','owner_tributes'].map(name=>client.rpc('btd_pilot_'+name,{p_memorial_id:id})));
- if([pub,family,extras,tributes].some(r=>r.error))throw Error('Could not confirm all memorial content. Please refresh.');
- const encoder=new TextEncoder(),parts=[],central=[];let pos=0,count=0,centralLen=0;
- async function add(name,blob){const b=new Uint8Array(await blob.arrayBuffer()),crc=zipCRC(b),n=encoder.encode(name);const h=zipRecord(30+n.length);h.u32(0,0x04034b50);h.u16(4,20);h.u16(6,0x800);h.u16(12,0x0021);h.u32(14,crc);h.u32(18,b.length);h.u32(22,b.length);h.u16(26,n.length);h.a.set(n,30);const c=zipRecord(46+n.length);c.u32(0,0x02014b50);c.u16(4,20);c.u16(6,20);c.u16(8,0x800);c.u16(14,0x0021);c.u32(16,crc);c.u32(20,b.length);c.u32(24,b.length);c.u16(28,n.length);c.u32(42,pos);c.a.set(n,46);parts.push(h.a,blob);central.push(c.a);pos+=h.a.length+b.length;centralLen+=c.a.length;count++;}
- const scrub=(o)=>Object.fromEntries(Object.entries(o||{}).filter(([k])=>!['path','object_path','user_id','owner_id'].includes(k)));
- const manifest={format:'Beyond the Dates memorial backup',exported_at:new Date().toISOString(),memorial:{name:saved.full_name,birth_date:saved.birth_date,death_date:saved.death_date,biography:saved.biography,entries:saved.entries,media:saved.media.map(scrub)},enhancements:{...d,media:d.media.map(scrub)},publication:{...pub.data,available_photos:undefined},publicFamily:family.data,publicRecordingSettings:extras.data,visitorTributes:tributes.data};
- await add('memorial.json',new Blob([JSON.stringify(manifest,null,2)],{type:'application/json'}));
+// The dashboard may have been open for hours. Load all export sections from
+// one owner-only snapshot and validate identities before requesting any bytes.
+function verifyArchiveSnapshot(id,snapshot){
+ const object=x=>!!x&&typeof x==='object'&&!Array.isArray(x);
+ const uuid=x=>typeof x==='string'&&/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(x);
+ if(!uuid(id)||snapshot?.version!==1)return false;
+ const {saved,enhancements,publication,family,extras,tributes,digests}=snapshot;
+ if(![saved,enhancements,publication,family,extras,tributes,digests].every(object)
+   ||saved.id!==id||typeof saved.full_name!=='string'||!Array.isArray(saved.entries)
+   ||!Array.isArray(saved.media)||!Array.isArray(enhancements.media)||!Array.isArray(enhancements.media_details)
+   ||saved.media.length!==enhancements.media.length||saved.media.length!==Object.keys(digests).length)return false;
+ const files=new Map();
+ for(const file of saved.media){
+  if(!uuid(file?.id)||files.has(file.id)||file.path!==id+'/'+file.id
+    ||!Number.isSafeInteger(file.bytes)||file.bytes<=0||file.bytes>50*1048576
+    ||!['photo','video','audio'].includes(file.kind)||typeof file.content_type!=='string'
+    ||typeof file.label!=='string'||typeof digests[file.id]!=='string'||!/^[a-f0-9]{64}$/.test(digests[file.id]))return false;
+  files.set(file.id,file);
+ }
+ const seen=new Set();
+ for(const row of enhancements.media){
+  const file=files.get(row?.id);
+  if(!file||seen.has(file.id)||row.path!==file.path||row.bytes!==file.bytes||row.kind!==file.kind
+    ||row.type!==file.content_type||row.label!==file.label)return false;
+  seen.add(file.id);
+ }
+ if(!enhancements.media_details.every(t=>files.has(t?.media_id)))return false;
+ // An unpublished snapshot can retain its previous selection IDs. Those IDs
+ // cannot authorize storage reads. Only the verified saved files above can.
+ return true;
+}
+// JSON property order is not meaningful. Array order is part of the export.
+function sameArchiveSnapshot(a,b){
+ if(a===b)return true;
+ if(!a||!b||typeof a!=='object'||typeof b!=='object'||Array.isArray(a)!==Array.isArray(b))return false;
+ const keys=Object.keys(a);
+ return keys.length===Object.keys(b).length&&keys.every(k=>Object.prototype.hasOwnProperty.call(b,k)&&sameArchiveSnapshot(a[k],b[k]));
+}
+function archiveZip64(record,index,value){
+ record.u32(index,value%4294967296);record.u32(index+4,Math.floor(value/4294967296));
+}
+// Files are individually capped at 50 MB, but a larger plan can take their
+// combined offsets beyond classic ZIP limits. Only use ZIP64 when needed.
+function archiveHeaders(name,length,crc,offset){
+ if(length>=0xffffffff||name.length>=0xffff||!Number.isSafeInteger(offset))throw Error('This backup is too large to prepare here. Save individual copies or contact support.');
+ const use64=offset>=0xffffffff,extra=use64?12:0;
+ const h=zipRecord(30+name.length),c=zipRecord(46+name.length+extra);
+ h.u32(0,0x04034b50);h.u16(4,use64?45:20);h.u16(6,0x800);h.u16(12,0x0021);h.u32(14,crc);
+ h.u32(18,length);h.u32(22,length);h.u16(26,name.length);h.a.set(name,30);
+ c.u32(0,0x02014b50);c.u16(4,use64?45:20);c.u16(6,use64?45:20);c.u16(8,0x800);c.u16(14,0x0021);c.u32(16,crc);
+ c.u32(20,length);c.u32(24,length);c.u16(28,name.length);c.u16(30,extra);c.u32(42,use64?0xffffffff:offset);c.a.set(name,46);
+ if(use64){const p=46+name.length;c.u16(p,1);c.u16(p+2,8);archiveZip64(c,p+4,offset);}
+ return [h.a,c.a];
+}
+function archiveEnd(count,length,offset){
+ const use64=count>=0xffff||offset+length>=0xffffffff;
+ const end=zipRecord(22);
+ end.u32(0,0x06054b50);end.u16(8,Math.min(count,0xffff));end.u16(10,Math.min(count,0xffff));
+ end.u32(12,Math.min(length,0xffffffff));end.u32(16,Math.min(offset,0xffffffff));
+ if(!use64)return end.a;
+ const extra=zipRecord(56+20+22);
+ extra.u32(0,0x06064b50);extra.u32(4,44);extra.u16(12,45);extra.u16(14,45);
+ archiveZip64(extra,24,count);archiveZip64(extra,32,count);archiveZip64(extra,40,length);archiveZip64(extra,48,offset);
+ extra.u32(56,0x07064b50);archiveZip64(extra,64,offset+length);extra.u32(72,1);extra.a.set(end.a,76);
+ return extra.a;
+}
+async function downloadMemorialArchive(id,mark){
+ const canceled='Backup canceled. Reopen the memorial and try again.';
+ const unavailable='Could not verify all backup details. Refresh and try again. If this continues, contact support.';
+ const unverified='Could not verify a saved file. No archive was downloaded. Try again or contact support.';
+ const changed='Your memorial changed while the backup was being prepared. Please start a new backup.';
+ const tooLarge='This device could not prepare the ZIP. Try a computer with more space or save individual copies.';
+ const current=async()=>{
+  let auth;
+  try{auth=await client.auth.getSession();}catch{throw Error(canceled);}
+  const user=auth?.data?.session?.user?.id;
+  if(!valid(mark)||auth?.error||!user)throw Error(canceled);
+  return user;
+ };
+ const owner=await current();
+ const checkOwner=async()=>{if(await current()!==owner)throw Error(canceled);};
+ async function snapshot(){
+  let r;
+  try{r=await client.rpc('btd_backup_manifest',{p_mid:id});}catch{throw Error(unavailable);}
+  await checkOwner();
+  if(r?.error||!verifyArchiveSnapshot(id,r?.data))throw Error(unavailable);
+  return r.data;
+ }
+ const start=await snapshot();
+ const {saved,enhancements,publication,family,extras,tributes,digests}=start;
+ if(saved.media.length&&!globalThis.crypto?.subtle?.digest)throw Error('Open this dashboard in an updated browser to verify your backup.');
+ const encoder=new TextEncoder(),parts=[],central=[];let pos=0,centralLen=0;
+ async function add(name,blob,expected){
+  let bytes;
+  try{bytes=new Uint8Array(await blob.arrayBuffer());}catch{throw Error(tooLarge);}
+  if(bytes.length!==blob.size)throw Error(unverified);
+  if(expected!==undefined){
+   let sha;
+   try{sha=new Uint8Array(await crypto.subtle.digest('SHA-256',bytes));}catch{throw Error(unverified);}
+   if(Array.from(sha,x=>x.toString(16).padStart(2,'0')).join('')!==expected)throw Error(unverified);
+  }
+  const [header,entry]=archiveHeaders(encoder.encode(name),bytes.length,zipCRC(bytes),pos);
+  parts.push(header,blob);central.push(entry);
+  pos+=header.length+bytes.length;centralLen+=entry.length;
+ }
+ const manifest={format:'Beyond the Dates memorial backup',exported_at:new Date().toISOString(),
+  memorial:{name:saved.full_name,birth_date:saved.birth_date,death_date:saved.death_date,biography:saved.biography,entries:saved.entries,media:saved.media},
+  enhancements,publication:{...publication,available_photos:undefined},publicFamily:family,publicRecordingSettings:extras,visitorTributes:tributes};
+ const scrub=(key,value)=>['path','object_path','user_id','owner_id'].includes(key)?undefined:value;
+ await add('memorial.json',new Blob([JSON.stringify(manifest,scrub,2)],{type:'application/json'}));
  await add('READ-ME.txt',new Blob(['Beyond the Dates private memorial archive\nKeep this file in a safe place. The JSON document contains your saved memorial metadata and the media folder contains your original saved files. This archive may contain private family information. It is not an automatic restore or independent ongoing backup.']));
- for(const [i,m] of saved.media.entries()){if(!valid(mark))throw Error('Backup canceled.');say('Creating archive: file '+(i+1)+' of '+saved.media.length+'…');const {data,error}=await client.storage.from('memorial-media').download(m.path);if(error||!data||data.size!==Number(m.bytes))throw Error('Could not verify a saved file. No incomplete archive was downloaded.');let name=(m.label||'file').normalize('NFKC').replace(/[^\p{L}\p{N}._ -]/gu,'_').replace(/^\.+/,'').slice(0,120)||'file';await add('media/'+String(i+1).padStart(4,'0')+'-'+m.id+'-'+name,data);}
- const end=zipRecord(22);end.u32(0,0x06054b50);end.u16(8,count);end.u16(10,count);end.u32(12,centralLen);end.u32(16,pos);
- if(!valid(mark))return;const zip=new Blob([...parts,...central,end.a],{type:'application/zip'}),url=URL.createObjectURL(zip);const a=el('a',null,{href:url,download:'Beyond-the-Dates-'+saved.full_name.replace(/[^a-z0-9 -]/gi,'').replace(/ +/g,'-').slice(0,80)+'-memorial.zip'});document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);say('Memorial archive prepared. Keep the downloaded ZIP somewhere safe.');
+ for(const [i,m] of saved.media.entries()){
+  await checkOwner();
+  say('Verifying file '+(i+1)+' of '+saved.media.length+'…');
+  let result;
+  try{result=await client.storage.from('memorial-media').download(m.path);}catch{throw Error(unverified);}
+  if(!valid(mark))throw Error(canceled);
+  if(result?.error||!(result?.data instanceof Blob)||result.data.size!==m.bytes)throw Error(unverified);
+  const name=(m.label||'file').normalize('NFKC').replace(/[^\p{L}\p{N}._ -]/gu,'_').replace(/^\.+/,'').slice(0,120)||'file';
+  await add('media/'+String(i+1).padStart(4,'0')+'-'+m.id+'-'+name,result.data,digests[m.id]);
+ }
+ const end=archiveEnd(central.length,centralLen,pos);
+ let zip;
+ try{
+  zip=new Blob([...parts,...central,end],{type:'application/zip'});
+  if(zip.size!==pos+centralLen+end.length)throw Error();
+  const tail=new Uint8Array(await zip.slice(-end.length).arrayBuffer());
+  if(tail.length!==end.length||!end.every((v,i)=>tail[i]===v))throw Error();
+ }catch{throw Error(tooLarge);}
+ // A second authorized snapshot catches deletions, restores, access changes
+ // and edits made during downloads. Never offer a stale archive as current.
+ await checkOwner();
+ if(!sameArchiveSnapshot(start,await snapshot()))throw Error(changed);
+ if(!valid(mark))throw Error(canceled);
+ const url=URL.createObjectURL(zip);
+ const a=el('a',null,{href:url,download:'Beyond-the-Dates-'+saved.full_name.replace(/[^a-z0-9 -]/gi,'').replace(/ +/g,'-').slice(0,80)+'-memorial.zip'});
+ try{document.body.append(a);a.click();}
+ finally{a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);}
+ say('Memorial archive prepared. Keep the downloaded ZIP somewhere safe.');
 }
 function previewPrivateMemorial(overview,d,saved,current,pub={},extras={},activity={}){
  const living=isLiving(saved.id),label=living?'Preview My Living Legacy':'Preview My Memorial';
@@ -2512,7 +2638,7 @@ async function loadParityEnhancements(id,sections,overview,current,activity,sele
  install.append(button('Install dashboard',async()=>{if(!btdInstallPrompt){say('Use the browser menu to add your dashboard to the Home Screen.');return;}const prompt=btdInstallPrompt;btdInstallPrompt=null;await prompt.prompt();},'secondary'));
  const storage=parityPanel(sections.get('settings'),'Storage & memorial backup','Keep an independent copy of irreplaceable memories. Trash still uses storage. The totals below and new ZIP backups exclude files in Trash.');
  for(const [kind,label] of [['photo','Photographs'],['video','Videos'],['audio','Voice recordings']]){const list=(saved.media||[]).filter(x=>x.kind===kind);storage.append(el('p',label+': '+list.length+' · '+formatBytes(list.reduce((n,m)=>n+Number(m.bytes||0),0))));}
- storage.append(button('Download complete memorial ZIP',()=>run(async mark=>{if(!confirm('Download a private archive of saved memorial information and original media? Large backups may take time and use mobile data.'))return;await downloadMemorialArchive(id,d,mark);})));
+ storage.append(button('Download complete memorial ZIP',()=>run(async mark=>{if(!confirm('Download a private archive of saved memorial information and original media? Large backups may take time and use mobile data.'))return;await downloadMemorialArchive(id,mark);})));
 
  loadGuardianPanel(id,parityPanel(sections.get('access'),'Legacy Guardian'),current,()=>showMemorial(id));
  }catch{if(valid(current)&&overview.isConnected)overview.append(el('p','Some advanced settings could not be loaded. Refresh to try again. Your existing memorial content remains saved.',{class:'btd-help-note'}));}
