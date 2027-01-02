@@ -5,6 +5,7 @@ const RETURN='https://beyondthedates.life/qa-activate.html';
 const client=window.supabase?.createClient(API,KEY,{auth:{storageKey:'btd-isolated-qa-session',flowType:'implicit',detectSessionInUrl:true,persistSession:true,autoRefreshToken:true}});
 const root=document.getElementById('app'),status=document.getElementById('status'),account=document.getElementById('account');
 const privateViews=new Set(),editorGalleries=new WeakMap();
+const savedFileRows=new WeakMap();
 let epoch=0, busy=false, policy=null, recovery=location.hash.includes('type=recovery'), urls=[];
 function el(tag,text,attrs={}) {const e=document.createElement(tag);if(text!==null&&text!==undefined)e.textContent=text;for(const [k,v] of Object.entries(attrs)){if(k==='class')e.className=v;else if(k==='hidden')e.hidden=v;else e.setAttribute(k,String(v));}return e;}
 function button(title,click,cls=''){const b=el('button',title,{type:'button',class:cls});b.addEventListener('click',click);return b;}
@@ -126,7 +127,11 @@ function renderMediaFiles(media,d,mark){
  const files=d.media||[];if(!files.length&&!d.id)return;
  const gallery=privateGallery(media,mark,files,d.media_details||[]);
  editorGalleries.set(media,gallery);
- for(const item of files)media.append(gallery.card(item));
+ for(const item of files){
+  const row=gallery.card(item);
+  savedFileRows.set(row,item);
+  media.append(row);
+ }
 }
 function renderRecoveryMemorial(d,mark){const p=panel('Your saved memories','Download your written memories and each original media file. Keep these copies somewhere safe.');
  p.append(el('p',lifeDates(d)),el('p',d.biography||''));
@@ -713,6 +718,7 @@ showMemorial=async function(id){
    media.append(el('h3','Your saved memories'),el('p','Tap a photograph to enlarge it. Use the play button to watch or listen.'),wrapper);
    for(const row of rows)wrapper.append(row);
   }
+  installOwnerTrash(media,id,current,workspace);
  }
  jump(notifications,'Review visitor tributes','tributes');
  const view=bindActivity({id,current,sections,select,notifications,summary,tributes,overviewNote,
@@ -2008,6 +2014,173 @@ function privateGallery(container,mark,files,details=[],inPreview=false,galleryP
  return {dispose,card,fetchItem,alive,cached:item=>alive()?cache.get(item.path)?.photo:null,describe:info=>{details=info||[];for(const f of labels.values())f();}};
 }
 
+// A stalled network must not trap the owner inside a disabled confirmation.
+async function trashRequest(request){
+ const controller=new AbortController();
+ const timer=setTimeout(()=>controller.abort(),30000);
+ try{
+  const {data,error}=await (request.abortSignal?request.abortSignal(controller.signal):request);
+  if(error)throw Error();
+  return data;
+ }finally{clearTimeout(timer);}
+}
+async function readOwnerTrash(id){
+ const rows=await trashRequest(client.rpc('btd_media_trash_list',{p_mid:id}));
+ if(!Array.isArray(rows)||!rows.every(item=>item?.id&&item.trash_id))throw Error();
+ return rows;
+}
+// Only the editable owner dashboard calls this. Never attach actions to the shared,
+// review, publication, preview or recovery-only galleries. The server checks ownership,
+// active references, storage integrity and the deadline again on each operation.
+function installOwnerTrash(media,id,current,workspace){
+ const catalog=selectorMedia.get(media);
+ if(!catalog)return;
+ const live=()=>valid(current)&&media.isConnected;
+ const names={photo:'Photo',video:'Video',audio:'Voice recording'};
+ const date=value=>{
+  if(!value)return '';
+  const at=new Date(value);
+  return Number.isFinite(at.getTime())?at.toLocaleString(undefined,{month:'short',day:'numeric',year:'numeric',hour:'numeric',minute:'2-digit',second:'2-digit',timeZoneName:'short'}):'';
+ };
+ const size=item=>Number(item.bytes)>0?(item.bytes<1048576?Math.ceil(item.bytes/1024)+' KB':formatBytes(item.bytes)):'';
+ const folder=el('details',null,{class:'btd-trash-list'});
+ const summary=el('summary','Trash');
+ const help=el('p','Only you can restore files from Trash. They count toward storage for 30 days and are left out of new ZIP backups. Restore files here instead of uploading them again.',{class:'muted'});
+ const note=el('p','Opening Trash…',{class:'btd-trash-note',role:'status'});
+ const retry=button('Retry Trash',load,'secondary');
+ retry.hidden=true;
+ const list=el('div');
+ folder.append(summary,help,note,retry,list);
+ media.insertBefore(folder,media.querySelector(':scope > h3'));
+ const actions=[];
+ let loading=false,dirty=false;
+ // The owner dashboard normally rebuilds after a save. Flag an unfinished draft
+ // before a refresh can discard edits in another section or an upload selection.
+ workspace.addEventListener('input',event=>{
+  if(event.target.matches('textarea,select,input:not([type=search])'))dirty=true;
+ });
+ function identify(target,item,heading){
+  target.append(el('strong',heading));
+  const detail=[names[item.kind],item.label,size(item)].filter(x=>x&&x!==heading).join(' · ');
+  if(detail)target.append(el('span',detail,{class:'btd-trash-description'}));
+ }
+ for(const row of media.querySelectorAll('.btd-saved-gallery > article')){
+  const item=savedFileRows.get(row);
+  if(!item?.id||!Object.hasOwn(names,item.kind))continue;
+  const move=button('Move to Trash',()=>ask(item,row,move,false),'secondary btd-trash-move');
+  move.setAttribute('aria-label','Move to Trash · '+mediaName(item,catalog.files,catalog.details));
+  move.hidden=true;row.append(move);actions.push(move);
+ }
+ function showEntry(item){
+  const row=el('div',null,{class:'btd-trash-entry'});
+  const label=item.title?.trim()||item.label||names[item.kind];
+  const info=el('div');
+  identify(info,item,label);
+  info.append(el('span','Moved '+date(item.trashed_at),{class:'btd-trash-description'}));
+  info.append(el('span','Restore by '+date(item.expires_at),{class:'btd-trash-date'}));
+  const restore=button('Restore',()=>ask(item,row,restore,true),'secondary btd-trash-restore');
+  restore.setAttribute('aria-label','Restore · '+label);
+  row.append(info,restore);list.append(row);
+ }
+ async function load(){
+  if(loading||!live())return;
+  loading=true;retry.hidden=true;note.textContent='Opening Trash…';
+  try{
+   const data=await readOwnerTrash(id);
+   if(!live())return;
+   if(!data.every(m=>Object.hasOwn(names,m.kind)&&date(m.trashed_at)&&date(m.expires_at)))throw Error();
+   list.replaceChildren();data.forEach(showEntry);
+   summary.textContent='Trash ('+data.length+')';
+   note.textContent=data.length?'':'Trash is empty.';
+   for(const b of actions)b.hidden=false;
+  }catch{
+   if(!live())return;
+   summary.textContent='Trash · unavailable';
+   note.textContent='Couldn’t open Trash. Check your connection and try again.';
+   retry.hidden=false;
+  }finally{loading=false;}
+ }
+ function ask(item,row,trigger,restoring){
+  if(busy||!live()||!row.isConnected||media.querySelector('.btd-trash-dialog'))return;
+  const dialog=el('dialog',null,{class:'btd-trash-dialog','aria-labelledby':'btd-trash-title','aria-describedby':'btd-trash-file btd-trash-warning'});
+  if(!dialog.showModal){say('Use a browser that supports confirmation dialogs. Nothing changed.');return;}
+  const title=el('h2',restoring?'Restore this file?':'Move to Trash?',{id:'btd-trash-title'});
+  const info=el('div',null,{class:'btd-trash-file',id:'btd-trash-file'});
+  const label=restoring?(item.title?.trim()||item.label||names[item.kind]):mediaName(item,catalog.files,catalog.details);
+  identify(info,item,label);
+  if(!restoring){
+   const picture=row.querySelector('img');
+   if(picture?.src.startsWith('blob:')&&picture.naturalWidth)info.prepend(el('img',null,{src:picture.src,alt:''}));
+  }
+  const warning=el('p',restoring?
+   'This file will return to Your saved memories privately. You can restore it until '+date(item.expires_at)+'.':
+   'You’ll have 30 days to restore it. After that it can’t be restored. It will still use storage in Trash. Your original device file is untouched.',{id:'btd-trash-warning'});
+  const status=el('p',null,{role:'status',class:'btd-trash-result'});
+  const buttons=el('div',null,{class:'btd-trash-actions'});
+  let pending=false;
+  const cancel=button('Cancel',()=>{if(!pending)dialog.close();},'secondary');
+  cancel.autofocus=true;
+  const confirmButton=button(restoring?'Restore':'Move to Trash',commit,restoring?'btd-trash-confirm':'btd-trash-confirm btd-trash-danger');
+  buttons.append(cancel,confirmButton);
+  dialog.append(title,info,warning);
+  if(dirty||[...workspace.querySelectorAll('input[type=file]')].some(field=>field.files?.length)){
+   dialog.append(el('p','This will refresh your dashboard and clear unsaved changes. Cancel to save them first.',{class:'btd-trash-unsaved'}));
+  }
+  dialog.append(status,buttons);
+  dialog.addEventListener('cancel',e=>{if(pending)e.preventDefault();});
+  dialog.addEventListener('close',()=>{dialog.remove();if(live()&&trigger.isConnected)trigger.focus({preventScroll:true});});
+  for(const player of media.querySelectorAll('video,audio'))player.pause();
+  media.append(dialog);dialog.showModal();cancel.focus();
+  function stop(message){
+   pending=false;status.textContent=message;confirmButton.hidden=true;
+   cancel.textContent='Close';cancel.disabled=false;cancel.focus();
+   status.scrollIntoView({block:'nearest'});
+  }
+  async function commit(){
+   if(pending||busy||!live()||!dialog.open||confirmButton.hidden)return;
+   pending=true;status.textContent=restoring?'Restoring…':'Checking where this file is used…';
+   await run(async mark=>{
+    let result;
+    try{
+     result=await trashRequest(restoring
+      ? client.rpc('btd_media_trash_restore',{p_mid:id,p_trash:item.trash_id})
+      : client.rpc('btd_media_trash_move',{p_mid:id,p_media:item.id}));
+     if(!live()||!dialog.open)return;
+     if(typeof result?.ok!=='boolean')throw Error();
+    }catch{
+     if(live()&&dialog.open)stop('Couldn’t confirm the change. Refresh the dashboard and check Trash and Your saved memories before trying again.');
+     return;
+    }
+    if(!result.ok){
+     const usage=Array.isArray(result.usage)?result.usage.filter(x=>typeof x==='string').join(', '):'';
+     const messages={
+      in_use:'This file is still in use'+(usage?' ('+usage+')':'')+'. Remove it from those selections or replace it first. Save or republish your changes, then try again.',
+      expired:'The 30-day restore period has ended. Refresh your dashboard to update Trash.',
+      not_found:'This item has changed. Refresh your dashboard to check where it is now.',
+      conflict:'This file has changed. Refresh your dashboard and review it again.',
+      forbidden:'Only the owner with editing access can manage Trash. Check the signed-in account.',
+      missing:'The original file or recovery copy is unavailable. Contact support for help.'
+     };
+     stop(Object.hasOwn(messages,result.reason)?messages[result.reason]:'This change was blocked. Check the file and try again or contact support.');
+     return;
+    }
+    status.textContent='Updating your saved memories…';
+    const done=restoring?'Restored privately to Your saved memories.':'Moved to Trash. You have 30 days to restore this file.';
+    await refreshAfterContribution(mark,()=>showMemorial(id),done);
+    if(valid(mark)){
+     const next=root.querySelector('[data-section=media]:not([hidden]) .btd-trash-list');
+     if(next){
+      next.open=true;
+      next.querySelector('summary').focus({preventScroll:true});
+      next.scrollIntoView({block:'start'});
+     }
+    }
+   });
+  }
+ }
+ load();
+}
+
 // Owner-only links between keepsakes. Keep these controls independent of edits to the tree.
 function linkedFamilyMemorials(id,section,overview,entries,mark,selectSection){
  const title='Linked Family Memorials';
@@ -2183,7 +2356,7 @@ async function loadParityEnhancements(id,sections,overview,current,activity,sele
  }
  const install=parityPanel(sections.get('settings'),'Add to Home Screen','Open your dashboard directly from your phone. On Android, use Chrome’s menu and choose Add to Home screen or Install. On iPhone, open in Safari, tap Share, then Add to Home Screen.');
  install.append(button('Install dashboard',async()=>{if(!btdInstallPrompt){say('Use the browser menu to add your dashboard to the Home Screen.');return;}const prompt=btdInstallPrompt;btdInstallPrompt=null;await prompt.prompt();},'secondary'));
- const storage=parityPanel(sections.get('settings'),'Storage & memorial backup','Keep an independent copy of irreplaceable memories.');
+ const storage=parityPanel(sections.get('settings'),'Storage & memorial backup','Keep an independent copy of irreplaceable memories. Trash still uses storage. The totals below and new ZIP backups exclude files in Trash.');
  for(const [kind,label] of [['photo','Photographs'],['video','Videos'],['audio','Voice recordings']]){const list=(saved.media||[]).filter(x=>x.kind===kind);storage.append(el('p',label+': '+list.length+' · '+formatBytes(list.reduce((n,m)=>n+Number(m.bytes||0),0))));}
  storage.append(button('Download complete memorial ZIP',()=>run(async mark=>{if(!confirm('Download a private archive of saved memorial information and original media? Large backups may take time and use mobile data.'))return;await downloadMemorialArchive(id,d,mark);})));
 
@@ -2327,6 +2500,16 @@ async function ownerUploadFile(id,f,expectedKind=null,onProgress=say,picker,file
  if(error||!data.session||!active()||(checkedUser&&data.session.user?.id!==checkedUser))throw Error('Sign in again.');
  onProgress('Uploading… keep this screen open.');
  const result=await sendSelectedFile('private-gift-media',{method:'POST',headers:{authorization:'Bearer '+data.session.access_token,apikey:KEY,'content-type':mime,'x-memorial-id':id,'x-media-kind':kind,'x-file-label':encodeURIComponent((f.name||'Memory').slice(0,150))},body:f},'Photos & Media on the refreshed dashboard',picker,onProgress);
+ // Exact duplicates can refer to a file in Trash. Do not attach it to a
+ // family member or count it as a saved Quick Start photo in that case.
+ if(result.duplicate===true&&!files?.some(m=>m.id===result.id)){
+  if(!active())throw Error('The memorial changed. Check Photos & Media.');
+  let trash;
+  try{trash=await readOwnerTrash(id);}
+  catch{throw Error('This file is already saved. Check Your saved memories and Trash in Photos & Media.');}
+  if(!active())throw Error('The memorial changed. Check Photos & Media.');
+  if(trash.some(m=>m.id===result.id))throw Error('This file is in Trash. Restore it in Photos & Media instead of uploading it again.');
+ }
  return approved&&!result.duplicate?{...result,anotherCopy:true}:result;
 }
 // The clipboard is built only from these two choices. No memorial or account data.
