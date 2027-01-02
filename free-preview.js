@@ -4,6 +4,7 @@
   'use strict';
   const welcome = document.getElementById('welcome');
   const begin = document.getElementById('begin');
+  const beginLiving = document.getElementById('begin-living');
   const host = document.getElementById('session');
   const root = host.attachShadow({mode: 'open'});
   const style = document.querySelector('link[rel=stylesheet]').cloneNode();
@@ -19,7 +20,7 @@
     exit.textContent = 'Back to home';
   }
   function leave(destination) {
-    if (session && !confirm('This clears the entire preview, including any voice recording. Nothing will be saved. Continue?')) return;
+    if (session && !confirm('Clear this preview, including any voice recording made here? Your original files and any separate ChatGPT chat will stay as they are.')) return;
     clear();
     if (destination) location.assign(destination);
     else document.getElementById('intro').focus();
@@ -43,17 +44,19 @@
   });
 
   clear();
-  style.onload = () => { begin.disabled = false; };
-  style.onerror = () => { begin.textContent = 'Refresh to try again'; };
+  style.onload = () => { begin.disabled = beginLiving.disabled = false; };
+  style.onerror = () => { begin.textContent = 'Refresh to try again'; beginLiving.hidden = true; };
   root.append(style);
-  begin.onclick = () => {
+  begin.onclick = () => start('remembrance');
+  beginLiving.onclick = () => start('living');
+  function start(kind) {
     if (session) return;
     root.append(document.getElementById('builder').content.cloneNode(true));
     welcome.hidden = true;
     host.hidden = false;
     exit.textContent = 'Exit preview';
-    session = createSession();
-  };
+    session = createSession(kind);
+  }
 
   const formats = {
     photo: ['image/jpeg','image/png','image/webp','image/heic','image/heif'],
@@ -92,9 +95,16 @@
     year: 'numeric', month: 'long', day: 'numeric'
   });
 
-  function createSession() {
+  function createSession(storyKind) {
     const $ = id => root.getElementById(id);
     const name = $('person'), birth = $('birth'), death = $('death');
+    const living = storyKind === 'living';
+    if (living) {
+      $('preview-kind').textContent = $('dedication').textContent = 'Living Legacy';
+      $('editor-title').textContent = 'Whose life story are you telling?';
+      $('passing').hidden = death.disabled = true;
+      $('view').textContent = 'View My Living Legacy Preview';
+    }
     const data = new Map();
     const pending = new Map();
     let closed = false, recording = null;
@@ -135,7 +145,7 @@
         const words = who.split(/\s+/);
         picture.textContent = who ? [words[0],words.length > 1 ? words.at(-1) : ''].map(w => Array.from(w)[0]).join('').toUpperCase() : '♡';
       }
-      const dates = [birth.value,death.value].filter(Boolean).map(dateText);
+      const dates = [birth.value,living ? '' : death.value].filter(Boolean).map(dateText);
       $('years').textContent = (dates.length === 1 ? (birth.value ? 'Born ' : 'Passed away ') : '') + dates.join(' – ');
     }
     for (const field of [name,birth,death]) field.oninput = showCover;
@@ -157,6 +167,7 @@
       $('record').disabled = pending.size > 0;
       $('stop').hidden = !recording;
       $('view').disabled = pending.size > 0 || !!recording;
+      $('interview').disabled = pending.size > 0 || !!recording;
     }
     function pauseAll(except) {
       for (const {media} of data.values()) if (media !== except && media.pause) media.pause();
@@ -377,6 +388,28 @@
       heading.focus({preventScroll:true});
       window.scrollTo(0,0);
     }
+    // The guide only receives the type of story. Keep the original editor and its local media intact.
+    const guide = $('interview-screen');
+    function returnToStory() {
+      if (closed) return;
+      guide.hidden = true;
+      $('editor').hidden = false;
+      $('story').focus({preventScroll:true});
+      $('story').scrollIntoView({block:'center'});
+    }
+    $('back-story').onclick = returnToStory;
+    if (typeof window.TryInterview?.mount !== 'function') {
+      $('interview').hidden = true;
+      $('manual-note').hidden = false;
+    }
+    $('interview').onclick = () => {
+      if (closed || recording || pending.size) return;
+      pauseAll();
+      window.TryInterview.mount($('interview-panel'),storyKind,returnToStory,{timed:false});
+      $('editor').hidden = true;
+      guide.hidden = false;
+      jump($('interview-title'));
+    };
     function warn(field, message) {
       const section = field.closest('details');
       if (section) section.open = true;
@@ -396,7 +429,7 @@
       for (const field of [birth,death]) {
         if (!field.validity.valid) return warn(field,'Enter a complete date no later than today.');
       }
-      if (birth.value && death.value && birth.value > death.value) return warn(death,'Please check the dates. The date of passing is before the birth date.');
+      if (!living && birth.value && death.value && birth.value > death.value) return warn(death,'Please check the dates. The date of passing is before the birth date.');
       const timeline = [];
       for (const {year,memory} of events) {
         if (!year.value.trim() && !memory.value.trim()) continue;
@@ -459,13 +492,13 @@
       root.querySelector('nav').replaceChildren();
       $('visitor').hidden = true;
       $('editor').hidden = false;
-      jump(root.querySelector('h1'));
+      jump($('editor-title'));
     };
     $('clear').onclick = () => leave();
     $('options').onclick = () => leave('./#pricing');
     $('view').onclick = display;
     controls();
-    jump(root.querySelector('h1'));
+    jump($('editor-title'));
 
     return {
       quiet() { pauseAll(); stopMic(); },

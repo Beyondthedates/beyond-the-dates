@@ -8,15 +8,16 @@
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri 'none'; form-action 'none'; connect-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; media-src blob:; object-src 'none'; frame-src 'none'; worker-src 'none'">
   <title>Free Memorial Preview · Beyond the Dates</title>
   <link rel="preload" as="image" href="./memorial-landscape.jpg">
-  <link rel="stylesheet" href="free-preview.css?v=116.1">
-  <script defer src="free-preview.js?v=116.3.1"></script>
+  <link rel="stylesheet" href="free-preview.css?v=117">
+  <script defer src="./try/interview.js?v=2"></script>
+  <script defer src="free-preview.js?v=117"></script>
 </head>
 <body>
   <header>
     <span class="brand">Beyond the Dates<span class="mark"><img src="family-mark.webp" alt="" draggable="false"></span></span>
     <button id="exit">Back to home</button>
   </header>
-  <div class="notice"><b>Temporary preview</b> · Leaving or refreshing clears everything.</div>
+  <div class="notice"><b>Temporary preview</b> · Keep this tab open. Refreshing clears it.</div>
   <main>
     <section id="welcome" aria-labelledby="intro">
       <div class="scene">
@@ -26,11 +27,15 @@
       </div>
       <div class="invitation">
         <div class="eyebrow">No account or payment required</div>
-        <h2>Your memories are precious.</h2>
-        <p>Try one photo, a life story, one short video, one voice recording and up to three moments from a lifetime.</p>
-        <p class="warning">This preview stays on this page. Nothing you enter is uploaded, saved or published. Closing, refreshing or leaving the page clears it. Keep your originals.</p>
-        <p class="fine">Orders are coming soon. You can try the preview today.</p>
-        <button class="gold" id="begin" disabled>Begin My Preview <span aria-hidden="true">→</span></button>
+        <h2>Whose story will you tell?</h2>
+        <p>Write a life story yourself or let the optional <strong>Legacy Interview with ChatGPT</strong> guide you one question at a time.</p>
+        <div class="starts">
+          <button id="begin" disabled><span>In Memory<small>Remember a loved one</small></span><i aria-hidden="true">›</i></button>
+          <button id="begin-living" disabled><span>Living Legacy<small>Tell your story or someone else’s</small></span><i aria-hidden="true">›</i></button>
+        </div>
+        <p class="fine">Try one photo, one short video, one voice recording and up to three moments on a timeline.</p>
+        <p class="warning">You can switch apps briefly. Closing or leaving this page clears your preview. Keep your originals. Any ChatGPT conversation stays separate.</p>
+        <p class="fine">Orders are coming soon.</p>
         <noscript>Please enable JavaScript to try the preview.</noscript>
       </div>
     </section>
@@ -38,18 +43,25 @@
   </main>
   <template id="builder">
     <div class="toolbar">
-      <div class="eyebrow">Free memorial preview</div>
+      <div class="eyebrow" id="preview-kind">In Memory</div>
       <button id="clear" class="plain">Clear preview</button>
     </div>
     <div id="editor">
       <section class="paper">
-        <h1 tabindex="-1">Who are you remembering?</h1>
+        <h1 id="editor-title" tabindex="-1">Who are you remembering?</h1>
         <p class="hint">A name is all you need to start. Add as much or as little as you like.</p>
         <label>Full name<input id="person" type="text" maxlength="100" autocomplete="off" spellcheck="false" required placeholder="First and last name"></label>
         <div class="dates">
           <label>Born<input id="birth" type="date" autocomplete="off"></label>
-          <label>Passed away<input id="death" type="date" autocomplete="off"></label>
+          <label id="passing">Passed away<input id="death" type="date" autocomplete="off"></label>
         </div>
+        <button id="interview" type="button" aria-controls="interview-screen">
+          <svg viewBox="0 0 40 40" aria-hidden="true"><path d="M4 36C11 25 18 17 30 9M10 27C11 16 18 5 36 3C35 10 33 15 29 19L23 20L26 22Q20 27 10 27ZM12 35H33M16 20L17 14M21 16H26"/></svg>
+          <span>The Legacy Interview<small>Talk or type in ChatGPT for help writing your story.</small></span>
+          <i aria-hidden="true">›</i>
+        </button>
+        <p id="manual-note" class="hint" hidden>The interview couldn’t load. You can still write your story here.</p>
+        <label>Life Story<textarea rows="5" maxlength="50000" id="story" autocomplete="off" spellcheck="false" placeholder="Write or paste a memory that still makes you smile."></textarea></label>
         <div class="photo-row">
           <div id="photo"></div>
           <div>
@@ -61,7 +73,6 @@
             <div id="photo-status" role="status"></div>
           </div>
         </div>
-        <label>Life Story<textarea rows="4" maxlength="2000" id="story" autocomplete="off" spellcheck="false" placeholder="What small moment still makes you smile?"></textarea></label>
         <details id="video-section">
           <summary>Video <small>One clip · 60 seconds</small></summary>
           <p class="hint">Choose a saved MP4, MOV or WebM clip up to 50 MB and 60 seconds. For best compatibility, use MP4 (H.264).</p>
@@ -99,6 +110,11 @@
         <p class="fine">You can come back and make changes while this page is open.</p>
       </aside>
     </div>
+    <section id="interview-screen" class="paper" aria-labelledby="interview-title" hidden>
+      <button id="back-story" class="plain" type="button">← Back to story</button>
+      <h1 id="interview-title" tabindex="-1">The Legacy Interview</h1>
+      <div id="interview-panel"></div>
+    </section>
     <div id="visitor" hidden>
       <button class="back" id="edit">← Edit preview</button>
       <article>
@@ -108,14 +124,14 @@
       </article>
       <section class="options">
         <h2>Some memories deserve more than a moment.</h2>
-        <p>Preserve their photographs, stories, laughter and voice for generations to come.</p>
+        <p>Preserve photographs, stories, laughter and familiar voices for generations to come.</p>
         <p>Orders are coming soon. Each memorial will include a Family Tree, 500 MB of storage and the first 12 months of preservation. Storage upgrades and downloadable backups are planned.</p>
         <button class="gold" id="options">See Packages and Pricing</button>
         <p class="fine">Leaving clears your preview. You can bookmark the website to check back for launch.</p>
       </section>
     </div>
     <div id="cover" class="scene">
-      <div class="eyebrow">In loving memory</div>
+      <div class="eyebrow" id="dedication">In loving memory</div>
       <h2 tabindex="-1" id="display-name"></h2>
       <div id="portrait"></div>
       <p id="years"></p>

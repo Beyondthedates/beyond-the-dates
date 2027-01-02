@@ -48,7 +48,7 @@ function external(label, path, cls) {
   return link;
 }
 
-function mount(container, kind, back) {
+function mount(container, kind, back, { timed = true } = {}) {
   const living = kind === 'living';
   const panel = element('section', 'ti-guide');
   panel.setAttribute('aria-label', 'Legacy Interview instructions');
@@ -132,7 +132,7 @@ function mount(container, kind, back) {
 
   const second = step('Start a new chat');
   const note = element('p','ti-note');
-  note.append(element('strong',null,'Keep this tab open. '), 'Return within 30 minutes. Your preview has no autosave and clears on refresh.');
+  note.append(element('strong',null,'Keep this tab open. '), (timed ? 'Return within 30 minutes. ' : '') + 'Your preview has no autosave and clears on refresh.');
   second.append(element('p','ti-text','Paste the prompt into a new ChatGPT chat and send it. Type, tap the microphone to dictate or use Voice to talk. Say “skip” or “finish” anytime.'),
     element('p','ti-privacy','Only the prompt is copied. Keep private details out of ChatGPT. Clearing your preview won’t erase that separate chat.'),
     note, external('Open ChatGPT','','ti-open'), external('Get the app for iPhone or Android','download/','ti-app'));

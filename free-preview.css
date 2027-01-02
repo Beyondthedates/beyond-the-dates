@@ -1,3 +1,4 @@
+@import url('./try/interview.css?v=1');
 /* Shared by the public shell and the temporary editor. */
 :root {
   --gold:#e3c186; --cream:#faf3e6; --muted:#d4c8b4; --line:#665238; --ink:#27221c;
@@ -44,7 +45,24 @@ main {padding-bottom:72px;display:flow-root}
 .invitation h2 {margin:.8rem 0 1rem;color:#f8e5bf}
 .warning {padding-left:1rem;border-left:2px solid #b68f51;color:var(--muted)}
 .fine {font-size:.9rem;color:var(--muted)}
-#begin {margin-top:1.3rem}
+.starts {margin:1.35rem 0;display:grid;gap:12px}
+.starts button,#interview {display:flex;align-items:center;gap:14px;justify-content:space-between;text-align:left;color:#f3d69e;padding:15px 20px;border:1px solid #896c42;background:linear-gradient(110deg,#382b1e,#211b14);border-radius:12px;font:1.45rem/1.15 var(--serif)}
+.starts small,#interview small {display:block;color:#f1e3cd;margin-top:5px;font-size:.91rem}
+.starts i,#interview i {font-style:normal;font-size:1.9rem}
+.invitation strong {color:#f3d69e}
+.invitation .warning {font-size:.9rem}
+#interview {margin:22px 0 18px;width:100%;font-size:1.34rem}
+#interview svg {flex:none;width:36px;height:36px}
+#interview span {flex:1}
+#interview-screen {max-width:675px;margin:0 auto}
+#interview-screen h1 {margin:8px 0 18px}
+#interview-screen .ti-step {align-items:stretch}
+#interview-screen .ti-copy {color:#231a0b}
+#interview-screen .ti-status {color:#503615;margin:0}
+#interview-screen .ti-prompt {margin-bottom:12px}
+#interview-screen .ti-manual[open]>.ti-summary::before {transform:rotate(45deg)}
+#interview-screen .ti-open,#interview-screen .ti-app {scroll-margin-top:84px}
+.dates:has(#passing[hidden]) {grid-template-columns:minmax(0,1fr)}
 .toolbar {padding:12px 0}
 .toolbar button {color:var(--muted)}
 #editor {display:grid;grid-template-columns:1.2fr 1fr;gap:clamp(18px,3vw,42px);align-items:start}
@@ -130,7 +148,9 @@ input[type=range] {min-width:62px;flex:1;width:0;height:32px;accent-color:#bb8c4
   #welcome .scene p {font-size:1rem}
   #welcome h1 {font-size:2rem;margin:.6rem 0}
   .invitation {padding:22px 18px}
-  #begin {width:100%}
+  .starts button,#interview {font-size:1.23rem;padding:12px 14px;gap:10px}
+  .starts small,#interview small {font-size:.86rem}
+  #interview svg {width:29px;height:29px}
   .eyebrow {font-size:.67rem}
   .dates {gap:7px}
   input[type=date] {padding-inline:5px}
