@@ -73,7 +73,7 @@ function unavailable(){clear();const p=panel('Your gift activation is being prep
 function renderAuth(mode='signin',initialEmail=''){clear(); const signup=mode==='signup',reset=mode==='reset';const p=panel(signup?'Create your account':reset?'Recover your password':'Sign in','Use your own email address. Your memorial starts private. After activation, Quick Start will guide you through saving your first memories.');
  const {form,submit}=formFor(p,signup?'Create account':reset?'Send recovery email':'Sign in',async mark=>{
   const emailValue=email.value.trim();let result;
-  if(signup){if(pw.value.length<12)throw Error('Password must be at least 12 characters.');result=await client.auth.signUp({email:emailValue,password:pw.value,options:{emailRedirectTo:RETURN}});pw.value='';if(!valid(mark))return;if(result.error)throw Error('Account creation was not completed. Check your details or use sign in / password recovery.');renderAuth('signin',emailValue);say('Check your inbox and spam folder for the verification email. Open the link, then sign in and enter your activation code or accept your family invitation.');}
+  if(signup){if(pw.value.length<12)throw Error('Password must be at least 12 characters.');result=await client.auth.signUp({email:emailValue,password:pw.value,options:{emailRedirectTo:RETURN}});pw.value='';if(!valid(mark))return;if(result.error)throw Error('Account creation was not completed. Check your details or use sign in / password recovery.');renderAuth('signin',emailValue);say('Check your inbox or spam folder for the email from Beyond the Dates. Tap “VERIFY MY EMAIL” and continue on the page that opens. Sign in only if asked. Then set up your keepsake or accept your family invitation.');}
   else if(reset){result=await client.auth.resetPasswordForEmail(emailValue,{redirectTo:RETURN});if(!valid(mark))return;if(result.error)throw Error('Recovery request could not be sent. Try again later.');renderAuth('signin',emailValue);say('If an eligible account exists, check your email for recovery instructions.');}
   else{result=await client.auth.signInWithPassword({email:emailValue,password:pw.value});pw.value='';if(!valid(mark))return;if(result.error)throw Error('Sign-in failed. Confirm your email, check your password, or use password recovery.');await boot();}
  });
@@ -645,7 +645,7 @@ function dashboardTop(mark){
 }
 const OWNER_SECTION_ICONS={"story": "<svg viewBox=\"0 0 24 24\" width=\"28\" height=\"28\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M12 7v14M3 4h5q4 0 4 3 0-3 4-3h5v15h-5q-4 0-4 2-1-2-4-2H3z\"/></svg>", "timeline": "<svg viewBox=\"0 0 24 24\" width=\"28\" height=\"28\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><rect x=\"3\" y=\"5\" width=\"18\" height=\"16\" rx=\"2\"/><path d=\"M7 3v4m10-4v4M3 10h18m-13 4h3m3 0h3m-9 3h3\"/></svg>", "family": "<svg viewBox=\"0 0 24 24\" width=\"28\" height=\"28\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><rect x=\"9\" y=\"2\" width=\"6\" height=\"5\" rx=\"1\"/><rect x=\"2\" y=\"17\" width=\"6\" height=\"5\" rx=\"1\"/><rect x=\"16\" y=\"17\" width=\"6\" height=\"5\" rx=\"1\"/><path d=\"M12 7v5H5v5m7-5h7v5\"/></svg>", "media": "<svg viewBox=\"0 0 24 24\" width=\"28\" height=\"28\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><rect x=\"3\" y=\"3\" width=\"18\" height=\"18\" rx=\"2\"/><circle cx=\"8\" cy=\"8\" r=\"2\"/><path d=\"m3 17 5-5 4 4 4-6 5 7\"/></svg>", "resting": "<svg viewBox=\"0 0 24 24\" width=\"28\" height=\"28\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M20 10c0 6-8 12-8 12S4 16 4 10a8 8 0 1 1 16 0Z\"/><circle cx=\"12\" cy=\"10\" r=\"2.5\"/></svg>", "tributes": "<svg viewBox=\"0 0 24 24\" width=\"28\" height=\"28\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><path d=\"M12 2c0 3-4 5-3 8 1 3 6 3 6-1 0-3-2-4-3-7ZM12 12v2m-4 0h8v8H8zM5 22h14\"/></svg>", "publish": "<svg viewBox=\"0 0 24 24\" width=\"28\" height=\"28\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><circle cx=\"18\" cy=\"5\" r=\"3\"/><circle cx=\"6\" cy=\"12\" r=\"3\"/><circle cx=\"18\" cy=\"19\" r=\"3\"/><path d=\"m9 11 6-4m-6 7 6 4\"/></svg>", "access": "<svg viewBox=\"0 0 24 24\" width=\"28\" height=\"28\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.6\" stroke-linecap=\"round\" stroke-linejoin=\"round\" aria-hidden=\"true\"><rect x=\"9\" y=\"2\" width=\"6\" height=\"5\" rx=\"1\"/><rect x=\"2\" y=\"17\" width=\"6\" height=\"5\" rx=\"1\"/><rect x=\"16\" y=\"17\" width=\"6\" height=\"5\" rx=\"1\"/><path d=\"M12 7v5H5v5m7-5h7v5\"/></svg>", "notifications": "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linecap=\"round\"><path d=\"M18 8a6 6 0 0 0-12 0c0 7-3 8-3 9h18c0-1-3-2-3-9M10 21h4\"/></svg>", "home": "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\" stroke-linejoin=\"round\"><path d=\"m3 11 9-8 9 8v10h-6v-7H9v7H3z\"/></svg>", "settings": "<svg viewBox=\"0 0 24 24\" fill=\"none\" stroke=\"currentColor\" stroke-width=\"1.7\"><circle cx=\"12\" cy=\"12\" r=\"3\"/><circle cx=\"12\" cy=\"12\" r=\"9\" stroke-dasharray=\"4 2\"/></svg>"};
 const baseOwnerShow=showMemorial;
-showMemorial=async function(id){
+showMemorial=async function(id,options){
  const current=epoch;await baseOwnerShow(id);
  if(!valid(current))return;
  const panels=[...root.querySelectorAll(':scope > .panel')], header=panels[0];
@@ -781,6 +781,10 @@ showMemorial=async function(id){
  jump(family,'Invite family to help manage the memorial','access');
  select(selected,false);
  quickStartLaunch(overview,id,current,select,editorGalleries.get(media));
+ if(options?.verifyRecordings){
+  const refreshed=await extras;
+  return valid(current)&&mediaPublication.isConnected?refreshed:null;
+ }
  return pub;
 };
 
@@ -840,31 +844,122 @@ async function readOwnerExtras(id){
  }catch{}
  return null;
 }
+// Only a complete recording list can be used to replace a memorial's sharing choices.
+function validRecordingList(data){
+ if(!Array.isArray(data?.available)||!Array.isArray(data.media_ids)||typeof data.editable!=='boolean')return false;
+ const ids=new Set();
+ for(const m of data.available){
+  if(!m||!['video','audio'].includes(m.kind)||typeof m.id!=='string'||!m.id.trim()||ids.has(m.id))return false;
+  ids.add(m.id);
+ }
+ return new Set(data.media_ids).size===data.media_ids.length&&data.media_ids.every(id=>ids.has(id));
+}
+function sameRecordingIds(a,b){
+ const ids=new Set(a);
+ return ids.size===a.length&&a.length===b.length&&b.every(id=>ids.has(id))&&new Set(b).size===b.length;
+}
+function recordingChoices(id,mediaPanel,current,catalog,data){
+ if(!validRecordingList(data)){
+  mediaPanel.append(el('p','We couldn’t check which recordings are shared. Previously shared videos and voice recordings may still be public. Refresh to check again.',{role:'alert'}));
+  return;
+ }
+ const selected=new Set(data.media_ids),inputs=[];
+ const recordingTitle=selectorTitles(catalog.files,data.available,catalog.details);
+ for(const [kind,title] of [['video','Videos'],['audio','Voice Recordings']]){
+  mediaPanel.append(el('h3',title));
+  const items=data.available.filter(m=>m.kind===kind);
+  if(!items.length){mediaPanel.append(el('p','No saved '+title.toLowerCase()+' yet. Use the upload form above.',{class:'muted'}));continue;}
+  for(const item of items){
+   const row=el('label',null,{class:'check'}),check=el('input',null,{type:'checkbox',autocomplete:'off'});
+   check.checked=selected.has(item.id);check.disabled=!data.editable;
+   row.append(check,el('span',recordingTitle(item)));mediaPanel.append(row);
+   inputs.push({id:item.id,kind,check});
+  }
+ }
+ if(!data.editable||!inputs.length)return;
+ mediaPanel.append(el('p','These are original audio and video files, which may contain voices, images, or embedded information. Only share recordings you have permission to publish.',{class:'btd-help-note'}));
+ const consent=el('label',null,{class:'check'}),agree=el('input',null,{type:'checkbox',autocomplete:'off'}),label=el('span');
+ const note=el('p','',{class:'muted',role:'status','aria-live':'polite'});
+ consent.append(agree,label);mediaPanel.append(note,consent);
+ const chosen=()=>inputs.filter(item=>item.check.checked).map(item=>item.id);
+ const alive=()=>valid(current)&&mediaPanel.isConnected;
+ const success='Recording selections saved.';
+ const approvalNeeded='Please confirm the selected recordings before saving.';
+ let approved=null;
+ function resetApproval(){
+  approved=null;agree.checked=false;
+ }
+ function selectionChanged(){
+  const wasApproved=agree.checked;
+  resetApproval();
+  const count=chosen().length;
+  label.textContent=count?'I approve the selected recordings for anyone who can open the public memorial.':'I want to keep all videos and voice recordings private.';
+  note.textContent=count+' of '+inputs.length+' selected.'+(wasApproved?' Selection changed. Please approve it again.':'');
+  if(status.textContent===success)say('');
+ }
+ for(const {check} of inputs)check.addEventListener('change',selectionChanged);
+ selectionChanged();
+ agree.addEventListener('change',()=>{
+  approved=agree.checked?chosen():null;
+  if(agree.checked&&status.textContent===approvalNeeded)say('');
+  note.textContent=chosen().length+' of '+inputs.length+' selected.';
+ });
+ mediaPanel.append(button('Save recording publication',()=>run(async mark=>{
+  if(!alive())return;
+  const ids=chosen();
+  if(!agree.checked||!approved||!sameRecordingIds(approved,ids)){
+   resetApproval();agree.focus();
+   throw Error(approvalNeeded);
+  }
+  const videos=inputs.filter(x=>x.kind==='video'&&x.check.checked).length;
+  const voices=ids.length-videos;
+  const question=ids.length
+   ?'Allow visitors to play '+videos+' video'+(videos===1?'':'s')+' and '+voices+' voice recording'+(voices===1?'':'s')+' when this memorial is public? Unchecked recordings will be private.'
+   :'Stop sharing all videos and voice recordings? The originals will stay in your account.';
+  if(!confirm(question)){resetApproval();return;}
+  const controls=[agree,...inputs.map(x=>x.check)];
+  for(const node of controls)node.disabled=true;
+  try{
+   // Check that another tab has not replaced the saved list since this panel opened.
+   const prior=await readOwnerExtras(id);
+   if(!alive())return;
+   if(!validRecordingList(prior)||!prior.editable){
+    say('We couldn’t verify recording access. No changes were sent. Refresh and try again.');return;
+   }
+   const available=new Map(prior.available.map(m=>[m.id,m.kind]));
+   if(!sameRecordingIds(data.media_ids,prior.media_ids)||available.size!==inputs.length||inputs.some(x=>available.get(x.id)!==x.kind)){
+    say('Recording choices changed elsewhere. Refresh to review the latest selections before saving.');return;
+   }
+   if(!agree.checked||!approved||!sameRecordingIds(approved,ids)||!sameRecordingIds(ids,chosen())){
+    say('Your selection changed. Please review and approve it again.');return;
+   }
+   resetApproval();
+   let result;
+   try{result=await client.rpc('btd_pilot_save_extra_media',{p_memorial_id:id,p_media_ids:ids,p_confirm:true});}catch{}
+   if(!alive())return;
+   if(result?.error||result?.data!==true){
+    say('Could not save or confirm the recording choices. Check the current sharing settings before retrying.');return;
+   }
+   // Use the same fresh response that populates the replacement panel.
+   let saved;
+   try{saved=await showMemorial(id,{verifyRecordings:true});}catch{}
+   if(!valid(mark))return;
+   if(!validRecordingList(saved)||!sameRecordingIds(ids,saved.media_ids)){
+    say('We couldn’t confirm the saved recording choices. Refresh to check which recordings are shared.');return;
+   }
+   say(success);
+  }finally{
+   resetApproval();
+   for(const node of controls)node.disabled=false;
+  }
+ })));
+}
 async function loadPilotExtraControls(id,mediaPanel,restingPanel,current,catalog={files:[]},extras){
  try{
   const data=await extras;
   if(!valid(current)||!mediaPanel.isConnected||(restingPanel&&!restingPanel.isConnected))return;
   if(!data)throw Error('Recording settings unavailable');
-  const selected=new Set(data.media_ids||[]),inputs=[];
-  const recordingTitle=selectorTitles(catalog.files,data.available||[],catalog.details);
-  for(const [kind,title] of [['video','Videos'],['audio','Voice Recordings']]){
-   mediaPanel.append(el('h3',title));
-   const items=(data.available||[]).filter(m=>m.kind===kind);
-   if(!items.length){mediaPanel.append(el('p','No saved '+title.toLowerCase()+' yet. Use the upload form above.',{class:'muted'}));continue;}
-   items.forEach(m=>{const row=el('label',null,{class:'check'}),check=el('input',null,{type:'checkbox'});check.checked=selected.has(m.id);check.disabled=!data.editable;row.append(check,el('span',recordingTitle(m)));mediaPanel.append(row);inputs.push({id:m.id,check});});
-  }
-  if(data.editable){
-   mediaPanel.append(el('p','These are original audio and video files, which may contain voices, images, or embedded information. Only share recordings you have permission to publish.',{class:'btd-help-note'}));
-   const consent=el('label',null,{class:'check'}),agree=el('input',null,{type:'checkbox'});consent.append(agree,el('span','I approve the selected recordings for anyone who can open the public memorial.'));mediaPanel.append(consent);
-   mediaPanel.append(button('Save recording publication',()=>run(async mark=>{
-    const ids=inputs.filter(e=>e.check.checked).map(e=>e.id);
-    if(!agree.checked)throw Error('Please confirm the selected recordings before saving.');
-    if(!confirm('Save '+ids.length+' recording(s) for public playback? Unselected recordings will remain private.'))return;
-    const r=await client.rpc('btd_pilot_save_extra_media',{p_memorial_id:id,p_media_ids:ids,p_confirm:true});
-    if(r.error||r.data!==true)throw Error('Could not save recording publication. Please retry.');
-    if(valid(mark)){await showMemorial(id);say('Recording selections saved.');}
-   })));
-  }
+  recordingChoices(id,mediaPanel,current,catalog,data);
   if(!restingPanel)return;
   const locationForm=el('div',null,{class:'btd-entry-form'});
   const savedName=(data.cemetery||'').trim();
