@@ -101,7 +101,7 @@ function kindChoices(parent,selected,handler){
 }
 function renderClaim(kind=null){clear();addAccount();
  if(!keepsakeKinds.includes(kind)){document.querySelector('.hero h1').textContent='Your keepsake';const p=panel('Whose story will you tell?','Choose what your keepsake will open. You’ll enter the code from your card next, then add names and dates in Quick Start.');kindChoices(p,null,renderClaim);p.append(el('p','Both choices start private. Your memories are published only when you choose.',{class:'muted'}));return;}
- const p=panel('Activate your keepsake','Enter the one-time code handwritten on your card. Your Signature gift includes 500 MB and the first year of preservation from activation. After activation, Quick Start will ask for the person’s name and dates.');p.append(el('p',kindNames[kind],{class:'btd-kind-selected'}),button('Change keepsake type',()=>renderClaim(),'secondary'));
+ const p=panel('Activate your keepsake','Enter the one-time code on the activation card inside your box. Your Signature gift includes 500 MB and the first year of preservation from activation. After activation, Quick Start will ask for the person’s name and dates.');p.append(el('p',kindNames[kind],{class:'btd-kind-selected'}),button('Change keepsake type',()=>renderClaim(),'secondary'));
 
  const {form,submit}=formFor(p,'Activate keepsake',async mark=>{
   const a={backup_acknowledged:backup.checked,terms_accepted:checks.terms.checked,privacy_acknowledged:checks.privacy.checked,preservation_accepted:checks.preservation.checked,liability_accepted:checks.liability.checked};

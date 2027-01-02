@@ -80,8 +80,13 @@ function queue(orders){
  for(const o of orders){
   const item=el('section',null,'order'),meta=el('div'),right=el('div',null,'actions');
   meta.append(el('p',o.ref,'ref'),el('h3',o.product),note(o.piece+' · '+(o.visitor_qr?'NFC + visitor QR':'NFC only')));
-  const tag=el('span',o.eligible?names[o.state]:(o.blocked==='payment'?'Payment hold':'On hold'),'badge '+(!o.eligible?'hold':o.state==='shipped'?'done':''));
-  right.append(tag,btn(o.eligible?'Open order':'Review hold',o.ref,()=>request('list',o),o.eligible?'':'secondary'));
+  // A closed shipment stays in the history even when the kit is no longer available for preparation.
+  const shipped=o.state==='shipped';
+  const label=shipped?names.shipped:o.eligible?names[o.state]:o.blocked==='payment'?'Payment hold':'On hold';
+  right.append(el('span',label,'badge '+(shipped?'done':o.eligible?'':'hold')));
+  if(shipped&&o.payment!=='cleared')right.append(el('span','Payment hold','hold'));
+  if(shipped&&o.blocked==='paused')right.append(el('span','TEST activation paused','hold'));
+  right.append(btn(shipped?'View shipment':o.eligible?'Open order':'Review hold',o.ref,()=>request('list',o),shipped||!o.eligible?'secondary':''));
   item.append(meta,right);app.append(item);
  }
  app.append(note('Use only unused TEST tags. All destinations are practice benches. Customer activation is locked until a separate rehearsal.'));
@@ -89,7 +94,9 @@ function queue(orders){
 function review(o){
  const p=panel(o.product,o.piece+' · '+o.destination+' · '+(o.visitor_qr?'NFC + visitor QR':'NFC only'));
  p.append(el('p',o.payment==='cleared'?'Payment check passed in simulation · No charge':'Payment hold',o.payment==='cleared'?'badge done':'badge hold'));
- if(!o.eligible){p.append(el('p',errors[o.blocked]||'Order on hold.','error'));return;}
+ if(o.state==='shipped'){
+  if(o.blocked==='paused')p.append(el('p','TEST activation is paused.','error'));
+ }else if(!o.eligible){p.append(el('p',errors[o.blocked]||'Order on hold.','error'));return;}
  const steps=el('ol',null,'steps'),at=stages.indexOf(o.state);
  ['Pair','Verify','Pack','Ship','Done'].forEach((t,i)=>{
   const li=el('li',t,at===i?'now':at>i?'done':'');if(i===at)li.setAttribute('aria-current','step');steps.append(li);
@@ -183,7 +190,7 @@ function verify(o){
 function finish(o){
  if(o.state==='shipped'){
   const p=panel('Shipment simulated',o.tracking+' · '+o.destination);
-  p.append(el('p','Exercise complete. This is a practice reference only. No postage was bought, no shipping notice was sent and the code remains unused.'));
+  p.append(el('p','This practice order is closed. No postage was bought and no shipping notice was sent.'));
   return;
  }
  const p=panel(o.state==='verified'?'Pack the order':'Ready to ship',o.ref+' · '+o.piece+' · Tag '+o.tag);
@@ -204,7 +211,8 @@ function finish(o){
 function detail(o,code){
  app.append(line(btn('‹ All orders','back',()=>request('list'),'link'),el('strong',o.ref,'ref')));
  review(o);
- if(o.eligible){
+ if(o.state==='shipped')finish(o);
+ else if(o.eligible){
   if(o.state==='open')assign(o);
   else if(o.state==='paired'){printTools(o,code);program(o);verify(o);}
   else finish(o);
