@@ -139,7 +139,7 @@ function renderRecoveryMemorial(d,mark){const p=panel('Your saved memories','Dow
  for(const e of entries){const r=el('div',null,{class:'row'});r.append(el('strong',e.title),el('p',[e.kind,displayTypedDate(e.event_date),e.details].filter(Boolean).join(' · ')));p.append(r);}
  const content={name:d.full_name,birth_date:d.birth_date,death_date:d.death_date,biography:d.biography,entries};
  const url=URL.createObjectURL(new Blob([JSON.stringify(content,null,2)],{type:'application/json'}));urls.push(url);p.append(el('a','Download written memories',{href:url,download:'memorial-written-memories.json'}));
- const m=panel('Photos, videos and voice recordings','Choose Save a copy beneath a memory to keep the original on your device.');renderMediaFiles(m,d,mark);p.append(button('Download complete memorial ZIP',()=>run(async stamp=>{const metadata=await parityCall('owner',{p_mid:d.id});await downloadMemorialArchive(d.id,metadata,stamp);})));
+ const m=panel('Photos, videos and voice recordings','Choose Save a copy beneath a memory to keep the original on your device.');renderMediaFiles(m,d,mark);p.append(button('Download complete memorial ZIP',()=>run(stamp=>downloadMemorialArchive(d.id,stamp))));
 }
 async function reminderPreferences(giftsPanel,mark){try{const data=await rpc('delivery_preferences_get');if(!valid(mark)||!root.contains?.(giftsPanel))return;const p=panel('Preservation reminders','In-app reminders are always retained. Optional email and device notices may be enabled or disabled by you.');
  const email=el('p',data.email_available?(data.email_enabled?'Email reminders enabled':'Email reminders disabled'):'Email delivery is not available yet.');p.append(email);
@@ -176,7 +176,7 @@ async function showMemorial(id){const mark=epoch;const life=await rpc('preservat
   try{const mode=await getOnboardingKind(id);if(mode)onboardingKinds.set(id,mode);}catch{}
   if(!valid(mark))return;
  }
- clear();addAccount();const nav=panel(d.full_name,(isLiving(id)?'Private Living Legacy':'Private memorial')+' · Signature gift · Physical keepsake pending until delivered');nav.append(el('p','Storage '+formatBytes(d.storage_used)+' of '+formatBytes(d.storage_limit)+' · Preservation through '+preservationDate(d.preservation_until),{class:'muted'}),button('Your memorials',()=>run(boot),'secondary'));
+ clear();addAccount();const nav=panel(d.full_name,(isLiving(id)?'Private Living Legacy':'Private memorial')+' · Signature gift · Physical keepsake pending until delivered');nav.append((()=>{const info=el('p',null,{class:'muted'});info.append(el('span','Storage '+btdCapLabel(d.storage_used)+' of '+btdCapLabel(d.storage_limit),{'data-btd-cap-label':''}),' · Preservation through '+preservationDate(d.preservation_until));return info;})(),button('Your memorials',()=>run(boot),'secondary'));
  showPreservation(life);if(!life.can_edit){renderRecoveryMemorial(d,mark);return;}
  const story=panel('Life story');const sf=formFor(story,'Save life story',async mark=>{await rpc('save_story',{p_memorial:id,p_name:name.value.trim(),p_birth:birth.value||null,p_death:death.value||null,p_biography:bio.value});if(valid(mark)){await showMemorial(id);say('Life story saved.');}});
  const name=field(sf.form,'Full name','text',{required:true,maxlength:200});name.value=d.full_name;const birth=field(sf.form,'Birth date','date');birth.value=d.birth_date||'';const death=field(sf.form,'Date of passing','date');death.value=d.death_date||'';if(isLiving(id))death.parentElement.remove();const bio=field(sf.form,'Biography','textarea',{rows:7,maxlength:50000});bio.value=d.biography||'';sf.submit();
@@ -210,6 +210,7 @@ async function showMemorial(id){const mark=epoch;const life=await rpc('preservat
   await refreshAfterContribution(mark,()=>showMemorial(id),result.anotherCopy?'Another copy was saved privately. Your earlier file is unchanged.':'File uploaded and saved privately.');
  });
  const file=field(mf.form,'Choose file','file',{required:true,accept:'image/jpeg,image/png,image/webp,image/heic,image/heif,image/gif,video/mp4,video/quicktime,video/webm,audio/mpeg,audio/mp4,audio/wav,audio/aac,audio/ogg,audio/webm,.heic,.heif,.mov,.m4a'});mf.submit();
+ btdWatchFileSpace(file,id);
  renderMediaFiles(media,d,mark);
  selectorMedia.set(media,{files:d.media||[],details:[],name:d.full_name,hasDates:!!(d.birth_date||(!isLiving(id)&&d.death_date)),
   hasStory:!!d.biography?.trim(),milestones:entries.filter(e=>e.kind==='timeline').length});
@@ -667,6 +668,7 @@ showMemorial=async function(id){
   sections.forEach((g,k)=>{g.hidden=k!==key;if(g.hidden)for(const player of g.querySelectorAll('video,audio'))player.pause();});
   for(const [k,b] of btns)b.setAttribute('aria-pressed',String(k===key));
   if(scroll&&(key==='notifications'||key==='tributes'))view.refresh();
+  if(key==='media'&&media)btdMediaAlerts.get(media.querySelector('input[type=file]'))?.();
   if(scroll)workspace.scrollIntoView({block:'start',behavior:'smooth'});
  };
  for(const [key,icon,label,parts] of defs){
@@ -1003,7 +1005,92 @@ function showExistingMedia(id,mediaId,mark,picker,{submission=false,notify=say,p
 const unconfirmedMedia=new WeakSet();
 // One ID per selected File, including a retry when the original response was lost.
 const uploadAttempts=new WeakMap();
-async function sendSelectedFile(endpoint,options,where,picker,notify=say){
+// Reading available space never reserves space. The service still enforces the
+// allowance while holding the memorial lock, even for uploads from another tab.
+async function btdUploadSpace(id){
+ let data,error;
+ try{({data,error}=await client.rpc('btd_qa_storage_status',{p_mid:id}));}catch{error=true;}
+ if(error||!Number.isSafeInteger(data?.available_bytes)||data.available_bytes<0)
+  throw Error('Couldn’t verify storage. Check your connection and access, then try again.');
+ return data;
+}
+function btdAvailableSize(n){
+ // Round down to avoid promising an extra byte, especially near the limit.
+ if(n<1024)return n+' byte'+(n===1?'':'s');
+ const unit=n<1048576?1024:1048576;
+ return (Math.floor(n*100/unit)/100).toLocaleString('en-US',{maximumFractionDigits:2})+(unit===1024?' KB':' MB');
+}
+function btdCapacityNotice(space,shared,size=0){
+ const free=space.available_bytes;
+ if(shared){
+  if(!free)return 'Memorial storage is full. Please ask the owner about adding space.';
+  return free<size?'This file needs more space than is available. Choose a smaller file or ask the owner about adding space.':'';
+ }
+ const guide=space.can_upgrade===true?' Open Settings & Privacy → Storage & memorial backup → Upgrade storage.':' Check Settings & Privacy → Storage & memorial backup.';
+ if(!free)return 'Memorial storage is full.'+guide+' Items in Trash use storage for 30 days.';
+ if(free<size)return 'There isn’t enough space for this file. '+btdAvailableSize(free)+' available. Choose a smaller file.'+guide;
+ return btdAvailableSize(free)+' available for new uploads.';
+}
+// Advisory only. Recheck when the owner or contributor actually submits.
+const btdUploadNotes=new WeakMap(),btdMediaAlerts=new WeakMap();
+function btdAttachSpaceNote(picker,id,after,shared=false){
+ const mark=epoch,note=el('p','',{class:'btd-upload-space',role:'status','aria-live':'polite',hidden:true});
+ after.after(note);
+ let revision=0;
+ const display=(space,file,submitting=false)=>{
+  ++revision;
+  const text=!space?'':submitting&&file?.size>space.available_bytes
+   ?shared?'':btdAvailableSize(space.available_bytes)+' available for new uploads.'
+   :btdCapacityNotice(space,shared,file?.size);
+  note.textContent=text;note.hidden=!text;
+  note.style.fontWeight=space&&(!space.available_bytes||file?.size>space.available_bytes)?'bold':'normal';
+ };
+ const check=async file=>{
+  const current=++revision;
+  note.hidden=true;note.textContent='';
+  if(file&&(!file.size||file.size>52428800))return;
+  try{
+   const info=await btdUploadSpace(id);
+   if(current===revision&&valid(mark)&&note.isConnected)display(info,file);
+  }catch{/* A failed advisory never authorizes a transfer. */}
+ };
+ btdUploadNotes.set(picker,display);
+ return check;
+}
+function btdWatchFileSpace(picker,id,shared=false){
+ const refresh=btdAttachSpaceNote(picker,id,picker.parentElement,shared);
+ const update=()=>refresh(picker.files?.[0]);
+ picker.addEventListener('change',update);
+ if(shared)update();
+ else btdMediaAlerts.set(picker,update);
+}
+// Only the signed-in user's own saved files and reservations may be matched.
+// A full memorial can still reuse a photo or finish a reserved request.
+async function btdCheckTransfer(options,shared,notify,ensure,picker,uncertain){
+ const file=options.body,headers=options.headers,id=headers['x-memorial-id'],kind=headers['x-media-kind'];
+ notify('Checking available storage…');
+ const info=await btdUploadSpace(id);
+ await ensure();
+ btdUploadNotes.get(picker)?.(info,file,true);
+ if(file.size<=info.available_bytes)return null;
+ const warning=btdCapacityNotice(info,shared,file.size);
+ if(kind==='audio'&&!uncertain)throw Error(warning);
+ let result;
+ try{
+  const bytes=await crypto.subtle.digest('SHA-256',await file.arrayBuffer());
+  const hash=Array.from(new Uint8Array(bytes),v=>v.toString(16).padStart(2,'0')).join('');
+  await ensure();
+  const {data,error}=await client.rpc('btd_qa_storage_match',{p_mid:id,p_request:headers['x-upload-request'],p_channel:shared?'family':'owner',p_kind:kind,p_bytes:file.size,p_digest:hash});
+  if(!error)result=data;
+ }catch{/* No verified match means no transfer. */}
+ await ensure();
+ if(result?.saved===true&&typeof result.id==='string'&&result.id.trim()&&(result.duplicate===true||uncertain))return result;
+ if(result?.resume===true&&uncertain)return null;
+ if(result?.in_progress===true)throw Error('This file is already uploading. Check your saved files before trying again.');
+ if(uncertain&&!result)throw Error('We couldn’t verify the earlier upload. Check '+(shared?'Your submissions':'Photos & Media')+' before trying again.');
+ throw Error(warning);
+}
+async function sendSelectedFile(endpoint,options,where,picker,notify,expectedUser){
  const mark=epoch;
  const file=options.body;
  options.headers['x-file-bytes']=String(file.size);
@@ -1018,8 +1105,17 @@ async function sendSelectedFile(endpoint,options,where,picker,notify=say){
  const warning='We couldn’t confirm the upload. Check '+where+' before trying again to avoid a duplicate. If you’re unsure, contact support.';
  if(unconfirmedMedia.has(file)&&!confirm('This file may already be saved. Have you checked '+where+' and confirmed it is missing? Choose OK to send it again.'))throw Error(warning);
  const uncertain=()=>{unconfirmedMedia.add(file);return Error(warning);};
+ const shared=endpoint==='pilot-collab-media',id=options.headers['x-memorial-id'];
+ async function ensure(){
+  const {data,error}=await client.auth.getSession();
+  if(!valid(mark)||!picker?.isConnected||error||!expectedUser||data?.session?.user?.id!==expectedUser||!data.session.access_token)throw Error('Your account or memorial changed. Sign in again.');
+  options.headers.authorization='Bearer '+data.session.access_token;
+ }
  let response,result;
  async function send(){
+  const matched=await btdCheckTransfer(options,shared,notify,ensure,picker,unconfirmedMedia.has(file));
+  if(matched){result=matched;response={ok:true,status:200};return;}
+  notify(shared?'Submitting file… keep this screen open.':'Uploading… keep this screen open.');
   try{response=await fetch(API+'/functions/v1/'+endpoint,options);}
   catch{throw uncertain();}
   if(response.status===413)throw Error('Choose a smaller file. The individual-file limit is 50 MB.');
@@ -1034,11 +1130,22 @@ async function sendSelectedFile(endpoint,options,where,picker,notify=say){
   if(!confirmed||!valid(mark)||!picker.isConnected)throw Error(submission?'No new copy was submitted.':'No new copy was added.');
   // Keep the same file and request ID. This consent applies only to this send.
   options.headers['x-confirm-different']='yes';
-  notify(submission?'Submitting another copy… keep this screen open.':'Saving another copy… keep this screen open.');
   await send();
  }
  if(!response.ok){
   if(response.status>=500||response.status===408)throw uncertain();
+  if(response.status===403||result?.code==='storage_full'){
+   // A different device may have used the remaining space during the upload.
+   let latest;
+   try{latest=await btdUploadSpace(id);}catch{}
+   await ensure();
+   if(latest&&latest.available_bytes<file.size){
+    btdUploadNotes.get(picker)?.(latest,file,true);
+    throw Error(btdCapacityNotice(latest,shared,file.size));
+   }
+   if(result?.code==='storage_full')throw Error('Storage changed during the upload. Check available space before trying again.');
+   if(result?.error==='Upload not allowed or storage allowance reached')throw Error('Upload unavailable. Check your access and any unfinished uploads before trying again.');
+  }
   if(result?.error==='Upload interrupted')throw Error('Upload interrupted. Reconnect, then try the selected file again.');
   throw Error(result?.error||'Could not upload this file. Check the file and your connection.');
  }
@@ -1090,8 +1197,7 @@ async function uploadFamilyFile(id,file,picker){
   auth=refreshed;
  }
 
- say('Submitting file… keep this screen open.');
- const result=await sendSelectedFile('pilot-collab-media',{method:'POST',headers:{authorization:'Bearer '+auth.access_token,apikey:KEY,'content-type':mime,'x-memorial-id':id,'x-media-kind':kind,'x-file-label':encodeURIComponent(file.name.slice(0,150))},body:file},'Your submissions on the refreshed shared memorial',picker);
+ const result=await sendSelectedFile('pilot-collab-media',{method:'POST',headers:{authorization:'Bearer '+auth.access_token,apikey:KEY,'content-type':mime,'x-memorial-id':id,'x-media-kind':kind,'x-file-label':encodeURIComponent(file.name.slice(0,150))},body:file},'Your submissions on the refreshed shared memorial',picker,say,auth.user.id);
  return approved&&!result.duplicate?{...result,anotherCopy:true}:result;
 }
 async function showCollaborator(id){
@@ -1114,7 +1220,7 @@ async function showCollaborator(id){
   await refreshAfterContribution(m,()=>showCollaborator(id),result.anotherCopy?'Another copy was submitted for private review.':'File submitted for private review.');});
  const file=field(mf.form,'Choose file (up to 50 MB)','file',{required:true,accept:'image/*,video/*,audio/*,.m4a,.heic,.heif,.mov'});
  mf.form.append(el('small','Choose a JPG or JPEG if you want the owner to be able to publish a photo. Other supported photo formats remain private.',{class:'muted'}));
- mf.submit();
+ mf.submit();btdWatchFileSpace(file,id,true);
  const review=panel(manager?'Family submissions':'Your submissions');renderCollabSubmissions(review,d.submissions||[],id,manager,()=>showCollaborator(id),mark);
  if(manager&&d.story){
   const story=panel('Edit saved life story','Changes are private until the owner publishes them.');
@@ -1209,6 +1315,7 @@ function savedEntryDetails(p,d,id,kind,publication){
   const note=el('p','',{role:'status',class:'btd-family-portrait-note'});
   const actions=el('div',null,{class:'btd-family-portrait-actions'});
   editor.append(frame,note,actions);portraitNote=note;
+  const portraitSpace=btdAttachSpaceNote(select,id,note);
   portraitConsent=parityCheck(editor,'Include this portrait when I next publish this family member.');
   const steps=el('details',null,{class:'btd-family-photo-steps'});
   const list=el('ol');
@@ -1236,6 +1343,7 @@ function savedEntryDetails(p,d,id,kind,publication){
    generation++;
    if(pending)URL.revokeObjectURL(pending.url);
    pending=null;pick.value='';
+   btdUploadNotes.get(select)?.(null);
    photo.options[0].textContent='No photo';
    const save=saveControl();if(save)save.disabled=false;
   }
@@ -1294,7 +1402,7 @@ function savedEntryDetails(p,d,id,kind,publication){
     try{
      const ready=await asJPEG(image,file,jpeg?'image/jpeg':mime);
      if(!active())return;
-     choice.file=ready;frame.hidden=false;if(save)save.disabled=false;
+     choice.file=ready;portraitSpace(ready);frame.hidden=false;if(save)save.disabled=false;
      portraitConsent.disabled=false;portraitConsent.parentElement.hidden=false;
      note.textContent='Preview for '+name+'. Tap Save family details below to save this '+(jpeg?'photo':'JPEG copy')+' privately.';
      visibility.hidden=false;visibility.textContent='A copy stays in your private Photos & Media. Sharing a portrait in Family Tree leaves the gallery and header unchanged.';
@@ -1711,19 +1819,145 @@ async function loadGuardianPanel(id,p,current,refresh){
 const ZIP_CRC_TABLE=(()=>{const a=new Uint32Array(256);for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xedb88320^(c>>>1):c>>>1;a[n]=c>>>0;}return a;})();
 function zipCRC(bytes){let c=0xffffffff;for(const b of bytes)c=ZIP_CRC_TABLE[(c^b)&255]^(c>>>8);return (c^0xffffffff)>>>0;}
 function zipRecord(size){const a=new Uint8Array(size),v=new DataView(a.buffer);return {a,u16:(i,n)=>v.setUint16(i,n,true),u32:(i,n)=>v.setUint32(i,n,true)};}
-async function downloadMemorialArchive(id,d,mark){
- const saved=await rpc('editor',{p_memorial:id});if(!saved||saved.id!==id)throw Error('Could not load memorial for backup.');
- const [pub,family,extras,tributes]=await Promise.all(['my_publication','owner_family','owner_extras','owner_tributes'].map(name=>client.rpc('btd_pilot_'+name,{p_memorial_id:id})));
- if([pub,family,extras,tributes].some(r=>r.error))throw Error('Could not confirm all memorial content. Please refresh.');
- const encoder=new TextEncoder(),parts=[],central=[];let pos=0,count=0,centralLen=0;
- async function add(name,blob){const b=new Uint8Array(await blob.arrayBuffer()),crc=zipCRC(b),n=encoder.encode(name);const h=zipRecord(30+n.length);h.u32(0,0x04034b50);h.u16(4,20);h.u16(6,0x800);h.u16(12,0x0021);h.u32(14,crc);h.u32(18,b.length);h.u32(22,b.length);h.u16(26,n.length);h.a.set(n,30);const c=zipRecord(46+n.length);c.u32(0,0x02014b50);c.u16(4,20);c.u16(6,20);c.u16(8,0x800);c.u16(14,0x0021);c.u32(16,crc);c.u32(20,b.length);c.u32(24,b.length);c.u16(28,n.length);c.u32(42,pos);c.a.set(n,46);parts.push(h.a,blob);central.push(c.a);pos+=h.a.length+b.length;centralLen+=c.a.length;count++;}
- const scrub=(o)=>Object.fromEntries(Object.entries(o||{}).filter(([k])=>!['path','object_path','user_id','owner_id'].includes(k)));
- const manifest={format:'Beyond the Dates memorial backup',exported_at:new Date().toISOString(),memorial:{name:saved.full_name,birth_date:saved.birth_date,death_date:saved.death_date,biography:saved.biography,entries:saved.entries,media:saved.media.map(scrub)},enhancements:{...d,media:d.media.map(scrub)},publication:{...pub.data,available_photos:undefined},publicFamily:family.data,publicRecordingSettings:extras.data,visitorTributes:tributes.data};
- await add('memorial.json',new Blob([JSON.stringify(manifest,null,2)],{type:'application/json'}));
+// The dashboard may have been open for hours. Load all export sections from
+// one owner-only snapshot and validate identities before requesting any bytes.
+function verifyArchiveSnapshot(id,snapshot){
+ const object=x=>!!x&&typeof x==='object'&&!Array.isArray(x);
+ const uuid=x=>typeof x==='string'&&/^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(x);
+ if(!uuid(id)||snapshot?.version!==1)return false;
+ const {saved,enhancements,publication,family,extras,tributes,digests}=snapshot;
+ if(![saved,enhancements,publication,family,extras,tributes,digests].every(object)
+   ||saved.id!==id||typeof saved.full_name!=='string'||!Array.isArray(saved.entries)
+   ||!Array.isArray(saved.media)||!Array.isArray(enhancements.media)||!Array.isArray(enhancements.media_details)
+   ||saved.media.length!==enhancements.media.length||saved.media.length!==Object.keys(digests).length)return false;
+ const files=new Map();
+ for(const file of saved.media){
+  if(!uuid(file?.id)||files.has(file.id)||file.path!==id+'/'+file.id
+    ||!Number.isSafeInteger(file.bytes)||file.bytes<=0||file.bytes>50*1048576
+    ||!['photo','video','audio'].includes(file.kind)||typeof file.content_type!=='string'
+    ||typeof file.label!=='string'||typeof digests[file.id]!=='string'||!/^[a-f0-9]{64}$/.test(digests[file.id]))return false;
+  files.set(file.id,file);
+ }
+ const seen=new Set();
+ for(const row of enhancements.media){
+  const file=files.get(row?.id);
+  if(!file||seen.has(file.id)||row.path!==file.path||row.bytes!==file.bytes||row.kind!==file.kind
+    ||row.type!==file.content_type||row.label!==file.label)return false;
+  seen.add(file.id);
+ }
+ if(!enhancements.media_details.every(t=>files.has(t?.media_id)))return false;
+ // An unpublished snapshot can retain its previous selection IDs. Those IDs
+ // cannot authorize storage reads. Only the verified saved files above can.
+ return true;
+}
+// JSON property order is not meaningful. Array order is part of the export.
+function sameArchiveSnapshot(a,b){
+ if(a===b)return true;
+ if(!a||!b||typeof a!=='object'||typeof b!=='object'||Array.isArray(a)!==Array.isArray(b))return false;
+ const keys=Object.keys(a);
+ return keys.length===Object.keys(b).length&&keys.every(k=>Object.prototype.hasOwnProperty.call(b,k)&&sameArchiveSnapshot(a[k],b[k]));
+}
+function archiveZip64(record,index,value){
+ record.u32(index,value%4294967296);record.u32(index+4,Math.floor(value/4294967296));
+}
+// Files are individually capped at 50 MB, but a larger plan can take their
+// combined offsets beyond classic ZIP limits. Only use ZIP64 when needed.
+function archiveHeaders(name,length,crc,offset){
+ if(length>=0xffffffff||name.length>=0xffff||!Number.isSafeInteger(offset))throw Error('This backup is too large to prepare here. Save individual copies or contact support.');
+ const use64=offset>=0xffffffff,extra=use64?12:0;
+ const h=zipRecord(30+name.length),c=zipRecord(46+name.length+extra);
+ h.u32(0,0x04034b50);h.u16(4,use64?45:20);h.u16(6,0x800);h.u16(12,0x0021);h.u32(14,crc);
+ h.u32(18,length);h.u32(22,length);h.u16(26,name.length);h.a.set(name,30);
+ c.u32(0,0x02014b50);c.u16(4,use64?45:20);c.u16(6,use64?45:20);c.u16(8,0x800);c.u16(14,0x0021);c.u32(16,crc);
+ c.u32(20,length);c.u32(24,length);c.u16(28,name.length);c.u16(30,extra);c.u32(42,use64?0xffffffff:offset);c.a.set(name,46);
+ if(use64){const p=46+name.length;c.u16(p,1);c.u16(p+2,8);archiveZip64(c,p+4,offset);}
+ return [h.a,c.a];
+}
+function archiveEnd(count,length,offset){
+ const use64=count>=0xffff||offset+length>=0xffffffff;
+ const end=zipRecord(22);
+ end.u32(0,0x06054b50);end.u16(8,Math.min(count,0xffff));end.u16(10,Math.min(count,0xffff));
+ end.u32(12,Math.min(length,0xffffffff));end.u32(16,Math.min(offset,0xffffffff));
+ if(!use64)return end.a;
+ const extra=zipRecord(56+20+22);
+ extra.u32(0,0x06064b50);extra.u32(4,44);extra.u16(12,45);extra.u16(14,45);
+ archiveZip64(extra,24,count);archiveZip64(extra,32,count);archiveZip64(extra,40,length);archiveZip64(extra,48,offset);
+ extra.u32(56,0x07064b50);archiveZip64(extra,64,offset+length);extra.u32(72,1);extra.a.set(end.a,76);
+ return extra.a;
+}
+async function downloadMemorialArchive(id,mark){
+ const canceled='Backup canceled. Reopen the memorial and try again.';
+ const unavailable='Could not verify all backup details. Refresh and try again. If this continues, contact support.';
+ const unverified='Could not verify a saved file. No archive was downloaded. Try again or contact support.';
+ const changed='Your memorial changed while the backup was being prepared. Please start a new backup.';
+ const tooLarge='This device could not prepare the ZIP. Try a computer with more space or save individual copies.';
+ const current=async()=>{
+  let auth;
+  try{auth=await client.auth.getSession();}catch{throw Error(canceled);}
+  const user=auth?.data?.session?.user?.id;
+  if(!valid(mark)||auth?.error||!user)throw Error(canceled);
+  return user;
+ };
+ const owner=await current();
+ const checkOwner=async()=>{if(await current()!==owner)throw Error(canceled);};
+ async function snapshot(){
+  let r;
+  try{r=await client.rpc('btd_qa_backup_manifest',{p_mid:id});}catch{throw Error(unavailable);}
+  await checkOwner();
+  if(r?.error||!verifyArchiveSnapshot(id,r?.data))throw Error(unavailable);
+  return r.data;
+ }
+ const start=await snapshot();
+ const {saved,enhancements,publication,family,extras,tributes,digests}=start;
+ if(saved.media.length&&!globalThis.crypto?.subtle?.digest)throw Error('Open this dashboard in an updated browser to verify your backup.');
+ const encoder=new TextEncoder(),parts=[],central=[];let pos=0,centralLen=0;
+ async function add(name,blob,expected){
+  let bytes;
+  try{bytes=new Uint8Array(await blob.arrayBuffer());}catch{throw Error(tooLarge);}
+  if(bytes.length!==blob.size)throw Error(unverified);
+  if(expected!==undefined){
+   let sha;
+   try{sha=new Uint8Array(await crypto.subtle.digest('SHA-256',bytes));}catch{throw Error(unverified);}
+   if(Array.from(sha,x=>x.toString(16).padStart(2,'0')).join('')!==expected)throw Error(unverified);
+  }
+  const [header,entry]=archiveHeaders(encoder.encode(name),bytes.length,zipCRC(bytes),pos);
+  parts.push(header,blob);central.push(entry);
+  pos+=header.length+bytes.length;centralLen+=entry.length;
+ }
+ const manifest={format:'Beyond the Dates memorial backup',exported_at:new Date().toISOString(),
+  memorial:{name:saved.full_name,birth_date:saved.birth_date,death_date:saved.death_date,biography:saved.biography,entries:saved.entries,media:saved.media},
+  enhancements,publication:{...publication,available_photos:undefined},publicFamily:family,publicRecordingSettings:extras,visitorTributes:tributes};
+ const scrub=(key,value)=>['path','object_path','user_id','owner_id'].includes(key)?undefined:value;
+ await add('memorial.json',new Blob([JSON.stringify(manifest,scrub,2)],{type:'application/json'}));
  await add('READ-ME.txt',new Blob(['Beyond the Dates private memorial archive\nKeep this file in a safe place. The JSON document contains your saved memorial metadata and the media folder contains your original saved files. This archive may contain private family information. It is not an automatic restore or independent ongoing backup.']));
- for(const [i,m] of saved.media.entries()){if(!valid(mark))throw Error('Backup canceled.');say('Creating archive: file '+(i+1)+' of '+saved.media.length+'…');const {data,error}=await client.storage.from('memorial-media').download(m.path);if(error||!data||data.size!==Number(m.bytes))throw Error('Could not verify a saved file. No incomplete archive was downloaded.');let name=(m.label||'file').normalize('NFKC').replace(/[^\p{L}\p{N}._ -]/gu,'_').replace(/^\.+/,'').slice(0,120)||'file';await add('media/'+String(i+1).padStart(4,'0')+'-'+m.id+'-'+name,data);}
- const end=zipRecord(22);end.u32(0,0x06054b50);end.u16(8,count);end.u16(10,count);end.u32(12,centralLen);end.u32(16,pos);
- if(!valid(mark))return;const zip=new Blob([...parts,...central,end.a],{type:'application/zip'}),url=URL.createObjectURL(zip);const a=el('a',null,{href:url,download:'Beyond-the-Dates-'+saved.full_name.replace(/[^a-z0-9 -]/gi,'').replace(/ +/g,'-').slice(0,80)+'-memorial.zip'});document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);say('Memorial archive prepared. Keep the downloaded ZIP somewhere safe.');
+ for(const [i,m] of saved.media.entries()){
+  await checkOwner();
+  say('Verifying file '+(i+1)+' of '+saved.media.length+'…');
+  let result;
+  try{result=await client.storage.from('memorial-media').download(m.path);}catch{throw Error(unverified);}
+  if(!valid(mark))throw Error(canceled);
+  if(result?.error||!(result?.data instanceof Blob)||result.data.size!==m.bytes)throw Error(unverified);
+  const name=(m.label||'file').normalize('NFKC').replace(/[^\p{L}\p{N}._ -]/gu,'_').replace(/^\.+/,'').slice(0,120)||'file';
+  await add('media/'+String(i+1).padStart(4,'0')+'-'+m.id+'-'+name,result.data,digests[m.id]);
+ }
+ const end=archiveEnd(central.length,centralLen,pos);
+ let zip;
+ try{
+  zip=new Blob([...parts,...central,end],{type:'application/zip'});
+  if(zip.size!==pos+centralLen+end.length)throw Error();
+  const tail=new Uint8Array(await zip.slice(-end.length).arrayBuffer());
+  if(tail.length!==end.length||!end.every((v,i)=>tail[i]===v))throw Error();
+ }catch{throw Error(tooLarge);}
+ // A second authorized snapshot catches deletions, restores, access changes
+ // and edits made during downloads. Never offer a stale archive as current.
+ await checkOwner();
+ if(!sameArchiveSnapshot(start,await snapshot()))throw Error(changed);
+ if(!valid(mark))throw Error(canceled);
+ const url=URL.createObjectURL(zip);
+ const a=el('a',null,{href:url,download:'Beyond-the-Dates-'+saved.full_name.replace(/[^a-z0-9 -]/gi,'').replace(/ +/g,'-').slice(0,80)+'-memorial.zip'});
+ try{document.body.append(a);a.click();}
+ finally{a.remove();setTimeout(()=>URL.revokeObjectURL(url),60000);}
+ say('Memorial archive prepared. Keep the downloaded ZIP somewhere safe.');
 }
 function previewPrivateMemorial(overview,d,saved,current,pub={},extras={},activity={}){
  const living=isLiving(saved.id),label=living?'Preview My Living Legacy':'Preview My Memorial';
@@ -2329,6 +2563,98 @@ function linkedFamilyMemorials(id,section,overview,entries,mark,selectSection){
  request('list');
 }
 
+// The TEST trial only changes the temporary allowance of this one memorial.
+function btdCapLabel(n){
+ if(n<1024)return n+' byte'+(n===1?'':'s');
+ const scale=n>=1073741824?1073741824:n>=1048576?1048576:1024;
+ return (Math.floor(n*100/scale)/100).toLocaleString('en-US',{maximumFractionDigits:2})+({1024:' KB',1048576:' MB',1073741824:' GB'})[scale];
+}
+function btdPlanPanel(panel,saved,current){
+ const id=saved.id,host=el('div',null,{class:'btd-storage-plans'});
+ const dataBox=el('div'),alert=el('p','',{role:'status','aria-live':'polite',class:'btd-storage-msg'});
+ const refresh=button('Refresh usage',()=>load(),'secondary');
+ const alive=()=>valid(current)&&host.isConnected;
+ let working=false,timer;
+ host.append(alert,dataBox,refresh);panel.append(host);
+ const money=n=>new Intl.NumberFormat('en-US',{style:'currency',currency:'USD',minimumFractionDigits:0,maximumFractionDigits:2}).format(n/100);
+ const whole=n=>Number.isSafeInteger(n)&&n>=0;
+ function draw(d){
+  const {used_bytes:used,limit_bytes:cap,reserved_bytes:reserved,available_bytes:free,plans}=d;
+  if(![used,cap,reserved,free,d.trash_bytes,d.photo_bytes,d.video_bytes,d.audio_bytes].every(whole)||!cap||
+    free!==Math.max(0,cap-used-reserved)||!Array.isArray(plans)||!plans.length||
+    !plans.every(p=>typeof p.id==='string'&&whole(p.storage_limit_bytes)&&p.storage_limit_bytes>0&&whole(p.one_time_price_cents)&&whole(p.annual_price_cents)))throw Error();
+  const isTrial=d.trial_until&&Date.parse(d.trial_until)>Date.now();
+  const card=el('div',null,{class:'btd-space-meter'});
+  const percent=Math.floor(10000*used/cap)/100;
+  card.append(el('h3',saved.full_name),el('strong',btdCapLabel(used)+' used of '+btdCapLabel(cap)+' ('+percent+'%)'),
+    el('progress',null,{max:cap,value:Math.min(cap,used),'aria-label':'Storage used'}));
+  const other=Math.max(0,used-d.trash_bytes-d.photo_bytes-d.video_bytes-d.audio_bytes);
+  const row=(name,value)=>{const r=el('div',null,{class:'btd-space-row'});r.append(el('span',name),el('strong',btdCapLabel(value)));card.append(r);};
+  row('Photos and portraits',d.photo_bytes);row('Videos',d.video_bytes);row('Voice recordings',d.audio_bytes);
+  row('Trash',d.trash_bytes);if(other)row('Other stored files',other);
+  row('Reserved for uploads',reserved);row('Available for uploads',free);
+  dataBox.replaceChildren(card);
+  const summary=root.querySelector('[data-btd-cap-label]');
+  if(summary)summary.textContent='Storage '+btdCapLabel(used)+' of '+btdCapLabel(cap);
+  if(!free||used>cap)dataBox.append(el('p',(used>cap?'You’re over the storage limit. ':reserved&&used<cap?'Pending uploads reserve the space left. ':'Memorial storage is full. ')+'New files need more room. You can still view or download saved memories.'+(d.can_upgrade?' Choose a larger package below.':''),{class:'btd-space-notice'}));
+  dataBox.append(el('p','All keepsakes for this memorial share one allowance. Trash counts for 30 days. Private recovery copies don’t use extra space.',{class:'muted'}));
+  if(isTrial){
+    const trial=el('div',null,{class:'btd-space-notice'});
+    trial.append(el('p','Your TEST allowance ends '+new Date(d.trial_until).toLocaleString()+'. Saved files stay available. No charge.'));
+    if(d.editable)trial.append(button('End TEST upgrade',()=>{if(alive()&&!working&&confirm('Return to the original allowance? Existing files will stay saved.'))load('reset',cap);},'secondary'));
+    dataBox.append(trial);
+    timer=setTimeout(()=>{if(alive()&&!working)load();},Math.min(3601000,Math.max(2000,Date.parse(d.trial_until)-Date.now()+1200)));
+  }
+  const details=el('details',null,{class:'btd-upgrade-options'});
+  details.append(el('summary','Upgrade storage'),el('p','The first 12 months of preservation are included with the original purchase. These are staging prices for review. TEST does not collect payment or change renewals.'));
+  const list=el('div',null,{class:'btd-plan-grid'});details.append(list);
+  for(const p of plans){
+   const n=p.storage_limit_bytes,active=n===cap;
+   const item=el('div',null,{class:'btd-plan-card'+(active?' btd-plan-current':''),'data-btd-plan':p.id});
+   item.append(el('h3',btdCapLabel(n)+(p.id==='500MB'?' Standard':'')),
+     el('p',p.one_time_price_cents===0?'Included with purchase':money(p.one_time_price_cents)+' one-time upgrade'),
+     el('p',money(p.annual_price_cents)+' per year for preservation',{class:'muted'}));
+   if(active||n<=cap||!d.can_upgrade||!d.editable){
+    item.append(el('strong',active?'Current package':n<=cap?'Smaller package':'Unavailable'));
+   }else{
+    const review=el('div',null,{class:'btd-price-review',hidden:true});
+    const select=button('Select upgrade',()=>{
+      if(!alive()||working)return;
+      for(const other of list.querySelectorAll('.btd-price-review'))other.hidden=true;
+      for(const other of list.querySelectorAll('button[aria-expanded]'))other.setAttribute('aria-expanded','false');
+      review.hidden=false;select.setAttribute('aria-expanded','true');
+      review.scrollIntoView({block:'nearest'});
+    },'secondary');select.setAttribute('aria-expanded','false');
+    review.append(el('p',saved.full_name+' · '+btdCapLabel(n)+' selected. '+money(p.one_time_price_cents)+' once and '+money(p.annual_price_cents)+' per year. No payment or storage change from this selection.'));
+    if(d.can_try===true){
+     review.append(el('p','Try the larger allowance for one hour on TEST. Your files stay saved when it ends. No billing.',{class:'muted'}),
+       button('Try on TEST',()=>{if(alive()&&!working&&confirm('Try '+btdCapLabel(n)+' on '+saved.full_name+' for one hour? This changes only the TEST allowance. No payment will be taken.'))load(p.id,cap);}));
+    }
+    item.append(select,review);
+   }
+   list.append(item);
+  }
+  dataBox.append(details);
+ }
+ async function load(plan,expected){
+  if(!alive()||working)return;
+  working=true;clearTimeout(timer);refresh.disabled=true;dataBox.replaceChildren();
+  alert.textContent=plan?'Checking TEST allowance…':'Checking storage…';
+  try{
+   const {data,error}=plan?await client.rpc('btd_qa_try_storage_plan',{p_mid:id,p_plan:plan,p_expected_bytes:expected}):await client.rpc('btd_qa_storage_status',{p_mid:id});
+   if(!alive())return;
+   if(error||!data)throw Error();
+   draw(data);
+   alert.textContent=plan?(plan==='reset'?'TEST upgrade ended.':'TEST upgrade active. No payment taken.'):'';
+  }catch{
+   if(!alive())return;
+   dataBox.replaceChildren();
+   alert.textContent=plan?'Couldn’t confirm the TEST change. Refresh usage before trying again.':'Storage unavailable. Refresh usage to try again.';
+  }finally{working=false;refresh.disabled=false;}
+ }
+ privateViews.add(()=>clearTimeout(timer));load();
+}
+
 async function loadParityEnhancements(id,sections,overview,current,activity,selectSection){
  try{
  const [d,saved,pubR,extrasR]=await Promise.all([parityCall('owner',{p_mid:id}),rpc('editor',{p_memorial:id}),client.rpc('btd_pilot_my_publication',{p_memorial_id:id}),client.rpc('btd_pilot_owner_extras',{p_memorial_id:id})]);
@@ -2356,9 +2682,9 @@ async function loadParityEnhancements(id,sections,overview,current,activity,sele
  }
  const install=parityPanel(sections.get('settings'),'Add to Home Screen','Open your dashboard directly from your phone. On Android, use Chrome’s menu and choose Add to Home screen or Install. On iPhone, open in Safari, tap Share, then Add to Home Screen.');
  install.append(button('Install dashboard',async()=>{if(!btdInstallPrompt){say('Use the browser menu to add your dashboard to the Home Screen.');return;}const prompt=btdInstallPrompt;btdInstallPrompt=null;await prompt.prompt();},'secondary'));
- const storage=parityPanel(sections.get('settings'),'Storage & memorial backup','Keep an independent copy of irreplaceable memories. Trash still uses storage. The totals below and new ZIP backups exclude files in Trash.');
- for(const [kind,label] of [['photo','Photographs'],['video','Videos'],['audio','Voice recordings']]){const list=(saved.media||[]).filter(x=>x.kind===kind);storage.append(el('p',label+': '+list.length+' · '+formatBytes(list.reduce((n,m)=>n+Number(m.bytes||0),0))));}
- storage.append(button('Download complete memorial ZIP',()=>run(async mark=>{if(!confirm('Download a private archive of saved memorial information and original media? Large backups may take time and use mobile data.'))return;await downloadMemorialArchive(id,d,mark);})));
+ const storage=parityPanel(sections.get('settings'),'Storage & memorial backup','Keep a private copy of saved memories. New ZIP backups exclude Trash and pending submissions.');
+ btdPlanPanel(storage,saved,current);
+ storage.append(button('Download complete memorial ZIP',()=>run(async mark=>{if(!confirm('Download a private archive of saved memorial information and original media? Large backups may take time and use mobile data.'))return;await downloadMemorialArchive(id,mark);})));
 
  loadGuardianPanel(id,parityPanel(sections.get('access'),'Legacy Guardian'),current,()=>showMemorial(id));
  }catch{if(valid(current)&&overview.isConnected)overview.append(el('p','Some advanced settings could not be loaded. Refresh to try again. Your existing memorial content remains saved.',{class:'btd-help-note'}));}
@@ -2498,8 +2824,7 @@ async function ownerUploadFile(id,f,expectedKind=null,onProgress=say,picker,file
  }
  const {data,error}=await client.auth.getSession();
  if(error||!data.session||!active()||(checkedUser&&data.session.user?.id!==checkedUser))throw Error('Sign in again.');
- onProgress('Uploading… keep this screen open.');
- const result=await sendSelectedFile('private-gift-media',{method:'POST',headers:{authorization:'Bearer '+data.session.access_token,apikey:KEY,'content-type':mime,'x-memorial-id':id,'x-media-kind':kind,'x-file-label':encodeURIComponent((f.name||'Memory').slice(0,150))},body:f},'Photos & Media on the refreshed dashboard',picker,onProgress);
+ const result=await sendSelectedFile('private-gift-media',{method:'POST',headers:{authorization:'Bearer '+data.session.access_token,apikey:KEY,'content-type':mime,'x-memorial-id':id,'x-media-kind':kind,'x-file-label':encodeURIComponent((f.name||'Memory').slice(0,150))},body:f},'Photos & Media on the refreshed dashboard',picker,onProgress,data.session.user?.id);
  // Exact duplicates can refer to a file in Trash. Do not attach it to a
  // family member or count it as a saved Quick Start photo in that case.
  if(result.duplicate===true&&!files?.some(m=>m.id===result.id)){
@@ -2721,8 +3046,9 @@ async function openOwnerQuickStart(id,current,select,overview,ownerGallery){
    const tally=el('p',(saved.media||[]).filter(x=>x.kind===kind).length+' saved '+(kind==='photo'?'photograph(s)':kind==='audio'?'recording(s)':'video(s)'),{class:'btd-quick-tally'});add(tally);
    const pick=field(body,'Choose '+(kind==='audio'?'an audio file':'a '+label),'file',{accept});body.insertBefore(pick.parentElement,feedback);
    const preview=el('div',null,{class:'btd-quick-preview'});add(preview);
+   const quickSpace=btdAttachSpaceNote(pick,id,tally);quickSpace();
    let pending=null,url=null,recorder=null,stream=null,recording=false,acquiring=false,timer=null,clock=null,generation=0;
-   const resetPreview=()=>{preview.querySelector('video,audio')?.pause();if(url)URL.revokeObjectURL(url);url=null;preview.replaceChildren();pending=null;pick.value='';pick.parentElement.hidden=false;};
+   const resetPreview=()=>{btdUploadNotes.get(pick)?.(null);preview.querySelector('video,audio')?.pause();if(url)URL.revokeObjectURL(url);url=null;preview.replaceChildren();pending=null;pick.value='';pick.parentElement.hidden=false;};
    const stopTracks=()=>{if(clock)clearInterval(clock);if(timer)clearTimeout(timer);clock=timer=null;stream?.getTracks().forEach(t=>t.stop());stream=null;recording=false;};
    cleanup=()=>{generation++;acquiring=false;if(recorder){recorder.ondataavailable=recorder.onstop=recorder.onerror=null;if(recorder.state!=='inactive')try{recorder.stop();}catch{}}recorder=null;stopTracks();resetPreview();};
    dirty=()=>!!pending||recording||acquiring;
@@ -2732,7 +3058,7 @@ async function openOwnerQuickStart(id,current,select,overview,ownerGallery){
     if(file.size<1||file.size>50*1048576){status('Choose a file between 1 byte and 50 MB.'+kept,true);return;}
     const mime=(file.type||'').split(';')[0];
     if(mime&&mime!=='application/octet-stream'&&!mime.startsWith(kind==='photo'?'image/':kind==='audio'?'audio/':'video/')){status('Choose a '+label+' file.'+kept,true);return;}
-    resetPreview();pending=file;url=URL.createObjectURL(file);
+    resetPreview();pending=file;quickSpace(file);url=URL.createObjectURL(file);
     const player=el(kind==='photo'?'img':kind==='video'?'video':'audio',null,{src:url});
     if(kind!=='photo'){player.controls=true;player.preload='metadata';}else player.alt='Selected photograph preview';
     player.addEventListener('error',()=>{if(player.isConnected&&pending===file&&!working)status('This browser can’t preview the file. You can still save it if the format is supported.');});
@@ -2786,7 +3112,7 @@ async function openOwnerQuickStart(id,current,select,overview,ownerGallery){
      }
      return;
     }
-    tally.textContent=(saved.media||[]).filter(x=>x.kind===kind).length+' saved '+label+'(s)';
+    quickSpace();tally.textContent=(saved.media||[]).filter(x=>x.kind===kind).length+' saved '+label+'(s)';
     status(notice+' You can add another or continue.');if(next)advance(step+1);
    };
    actions.append(stepButton('Save '+label,()=>task(()=>saveFile(false))),stepButton('Continue',()=>{if(recording||acquiring){status('Stop the recording first.',true);return;}if(pending){if(!confirm('Save this file and continue?'))return;task(()=>saveFile(true));}else advance(step+1);},'secondary'),stepButton('Skip for now',()=>{if(dirty()&&!confirm('Discard the unsaved file and continue?'))return;advance(step+1);},'secondary'));

@@ -318,8 +318,34 @@ dialog.btd-duplicate{width:min(92vw,440px);max-height:88vh;max-height:88dvh;padd
 @media(max-width:480px){.btd-trash-entry>div,.btd-trash-entry .btd-trash-restore{flex-basis:100%;max-width:100%}.btd-trash-list{padding-inline:12px}}
 @media(max-width:365px){.btd-trash-actions button{flex-basis:100%}}
 </style>
+<style>
+.btd-storage-plans{margin:1em 0 1.2em;overflow-wrap:anywhere}
+.btd-storage-plans .btd-storage-msg:empty,.btd-storage-plans [hidden]{display:none!important}
+.btd-space-meter{padding:15px 16px;background:#f3ebdc;border-radius:12px;margin-bottom:14px}
+.btd-storage-plans h3{font:normal 1.35rem/1.2 Georgia,serif;margin:0 0 9px}
+.btd-space-meter progress{display:block;width:100%;height:13px;accent-color:#72501d;margin:6px 0 12px}
+.btd-space-row{display:flex;justify-content:space-between;flex-wrap:wrap;gap:2px 8px;font-size:.925rem;padding:5px 0}
+.btd-space-row strong{font-variant-numeric:tabular-nums}
+.btd-space-row:last-child{border-top:1px solid #bfab85;padding-top:10px;margin-top:4px}
+.btd-upgrade-options{margin:10px 0 14px;padding:0}
+.btd-upgrade-options summary{font-weight:700;cursor:pointer;color:#604315;padding:12px 0}
+.btd-plan-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,213px),1fr));gap:12px;align-items:start}
+.btd-plan-card{background:#fffdf8;border:1px solid #c6a46a;border-radius:12px;padding:16px;min-width:0}
+.btd-plan-card p{margin:0 0 9px;line-height:1.4}
+.btd-plan-card button{white-space:normal;width:100%;margin:2px 0}
+.btd-plan-current{background:#f3ebdc;border-color:#907338}
+.btd-price-review{margin-top:14px}
+.btd-space-notice{padding:12px;border-left:3px solid #926525;background:#f8e9ce;margin:10px 0}
+.btd-space-notice p{margin:0 0 8px}
+.btd-upload-space{font-size:.94rem;margin:6px 0 12px}
+.panel .btd-storage-plans :is(.btd-space-meter,.btd-plan-card,.btd-space-notice),
+.panel .btd-storage-plans :is(.btd-space-meter,.btd-plan-card,.btd-space-notice) :is(span,p,strong,h3){color:#241e17!important}
+.panel .btd-storage-plans :is(.btd-space-meter,.btd-plan-card,.btd-space-notice) :is(h3,.muted){color:#604315!important}
+.panel .btd-storage-plans .btd-upgrade-options summary{color:#ffda8e;background:#24211c;padding:14px;border:1px solid #aa8a53;border-radius:10px;margin-bottom:12px}
+.btd-storage-plans button.secondary{color:#fcf8ee!important;background:#28251f!important;border:1px solid #b89b63!important}
+</style>
 <link rel="stylesheet" href="./living-oak.css?v=20270101.24">
 <script defer src="./living-oak.js?v=20270101.24"></script>
 </head>
 <body><header><a class="brand" href="./qa-activate.html">Beyond the Dates</a><div id="account"></div></header><main><div class="hero"><h1>TEST — Your Gift of Remembrance</h1><p>TEST ENVIRONMENT — Do not use real customer information or payment.</p></div><p id="status" role="status" aria-live="polite"></p><div id="app"><section class="panel"><h2>Checking gift availability…</h2><p>If this screen stays open, check your connection and <a href="./qa-activate.html">reload the TEST dashboard</a>.</p></section></div></main><footer>Crafted to endure. Designed to remember. · <a href="mailto:support@beyondthedates.life">Support</a></footer>
-<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0"></script><script src="qa-owner.js?v=20270101.76"></script></body></html>
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.120.0"></script><script src="qa-owner.js?v=20270101.78"></script></body></html>
