@@ -158,17 +158,154 @@
     const heading = main.querySelector('h1');
     if (!heading || !['In Loving Memory','Beyond the Dates test memorial'].includes(heading.textContent)) return;
     started = true; observer.disconnect();
-    const section = heading.parentElement;
-    section.replaceChildren();
-    make('h1','Beyond the Dates',section);
-    make('p','Opening the keepsake…',section);
-    fetch(endpoint,{cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer'}).then(async r=>{if(!r.ok) throw Error('Unavailable');return r.json()}).then(async d=>{
-      if(typeof d.name !== 'string' || typeof d.biography !== 'string' || !Array.isArray(d.timeline) || !Array.isArray(d.photos)) throw Error('Unavailable');
-      let advanced={};try{const response=await fetch('https://cdsheejmzxkegauaolib.supabase.co/rest/v1/rpc/btd_parity_visitor',{method:'POST',headers:{apikey:TRIBUTE_KEY,'Content-Type':'application/json'},body:JSON.stringify({p_device:device}),cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer'});if(response.ok)advanced=await response.json()||{};}catch{}
-      let visitorKind;try{const response=await fetch('https://cdsheejmzxkegauaolib.supabase.co/rest/v1/rpc/btd_onboarding_visitor_kind',{method:'POST',headers:{apikey:TRIBUTE_KEY,'Content-Type':'application/json'},body:JSON.stringify({p_device:device}),cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer'});if(response.ok)visitorKind=await response.json();}catch{}
+    // Never put a visitor's name or story into a cached return screen. Park the
+    // current section off-page while rechecking so an unchanged page can keep
+    // its scroll position, expanded tree and unsent tribute.
+    const baseTitle=document.title;
+    const rpcRoot='https://cdsheejmzxkegauaolib.supabase.co/rest/v1/rpc/';
+    const extraEndpoint='https://cdsheejmzxkegauaolib.supabase.co/functions/v1/pilot-memorial-extras?device='+encodeURIComponent(device);
+    const opts={cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer'};
+    const refreshMs=15000,timeoutMs=10000;
+    let view=null,checking=null,timer=0,suspended=false;
+    function stop(clear){
+      if(!view)return;
+      const section=view.section;
+      for(const dlg of section.querySelectorAll('dialog[open]'))dlg.close();
+      for(const player of section.querySelectorAll('video,audio')){
+        player.pause();
+        if(clear){player.removeAttribute('src');player.load();}
+      }
+      if(clear){section.replaceChildren();view=null;}
+    }
+    function screen(unavailable){
+      document.title=baseTitle;
+      const box=make('section');
+      box.setAttribute('role','status');
+      make('h1',unavailable?'Memorial unavailable':'Beyond the Dates',box);
+      make('p',unavailable?'Please try again or contact Beyond the Dates.':'Checking visitor access…',box);
+      if(unavailable){
+        const retry=make('button','Try again',box);retry.type='button';retry.className='btd-action';
+        retry.addEventListener('click',()=>verify(true));
+      }
+      main.replaceChildren(box);
+    }
+    function cancel(){
+      clearTimeout(timer);
+      const old=checking;checking=null;old?.abort();
+    }
+    function unavailable(){
+      cancel();stop(true);screen(true);
+    }
+    function park(){
+      suspended=true;cancel();
+      if(view?.section.isConnected){
+        view.scroll=window.scrollY;
+        stop(false);
+      }
+      screen(false);
+    }
+    async function json(url,signal,body){
+      const request={...opts,signal};
+      if(body)Object.assign(request,{method:'POST',headers:{apikey:TRIBUTE_KEY,'Content-Type':'application/json'},body:JSON.stringify(body)});
+      const response=await fetch(url,request);
+      if(!response.ok)throw Error('Unavailable');
+      return response.json();
+    }
+    // A recording or a family connection may have been withdrawn while
+    // the story and design stayed unchanged. Compare those responses too
+    // before reattaching a parked section. Never reuse a failed lookup.
+    function part(name,signal){
+      return name==='extras'?json(extraEndpoint,signal):
+        json(rpcRoot+'btd_pilot_visitor_'+name,signal,{p_device:device});
+    }
+    const parts=['extras','family','connections','tributes'];
+    function stamp(name,value){
+      if(name==='tributes'&&value)return JSON.stringify({...value,candle_count:undefined});
+      return JSON.stringify(value);
+    }
+    async function verify(full){
+      if(suspended||document.hidden||checking)return;
+      clearTimeout(timer);
+      const request=new AbortController(),signal=request.signal;
+      checking=request;
+      const timeout=setTimeout(()=>{if(checking===request)unavailable();},timeoutMs);
+      try{
+        if(!view)screen(false);
+        let d,visitorKind,changed=false;
+        if(full||!view){
+          d=await json(endpoint,signal);
+          if(!d||typeof d.name!=='string'||typeof d.biography!=='string'||!Array.isArray(d.timeline)||!Array.isArray(d.photos))throw Error('Unavailable');
+          if(checking!==request)return;
+          const parked=view&&!view.section.isConnected?view:null;
+          const kind=json(rpcRoot+'btd_onboarding_visitor_kind',signal,{p_device:device}).catch(()=>undefined);
+          if(parked){
+            const checks=await Promise.all(parts.map(async name=>{
+              try{return stamp(name,await part(name,signal))===parked.parts.get(name);}
+              catch{return false;}
+            }));
+            changed=checks.includes(false);
+          }
+          visitorKind=await kind;
+        }
+        if(checking!==request)return;
+        // This existing small response is gated by publication and revocation
+        // on the server. A missing design must never enable a gallery.
+        const advanced=await json(rpcRoot+'btd_parity_visitor',signal,{p_device:device});
+        if(checking!==request)return;
+        const design=advanced?.design;
+        if(!design||typeof design!=='object'||Array.isArray(design)||
+          ('show_gallery' in design&&typeof design.show_gallery!=='boolean'))throw Error('Unavailable');
+        const settings=JSON.stringify(advanced);
+        if(!d&&view.settings!==settings){
+          // The owner changed the selection. Verify the full page before showing it again.
+          checking=null;stop(true);return verify(true);
+        }
+        if(d){
+          const signature=JSON.stringify([d,visitorKind]);
+          if(!view||changed||view.signature!==signature||view.settings!==settings){
+            stop(true);
+            view={section:make('section'),signature,settings,parts:new Map()};
+            main.replaceChildren(view.section);
+            render(view.section,d,advanced,visitorKind);
+          }else if(!view.section.isConnected){
+            document.title=d.name+' | Beyond the Dates';
+            main.replaceChildren(view.section);
+            if(view.scroll)window.scrollTo(0,view.scroll);
+          }
+        }
+        timer=setTimeout(()=>verify(false),refreshMs);
+      }catch{
+        if(checking===request)unavailable();
+      }finally{
+        clearTimeout(timeout);
+        if(checking===request)checking=null;
+      }
+    }
+    function resume(){
+      if(document.hidden)return;
+      suspended=false;verify(true);
+    }
+    document.addEventListener('visibilitychange',()=>document.hidden?park():resume());
+    window.addEventListener('pagehide',park);
+    window.addEventListener('pageshow',event=>{if(event.persisted){park();resume();}});
+    document.addEventListener('freeze',park);
+    document.addEventListener('resume',resume);
+    window.addEventListener('focus',()=>{if(!suspended&&view)verify(true);});
+    window.addEventListener('offline',unavailable);
+    window.addEventListener('online',resume);
+    if(document.hidden)park();else verify(true);
+
+    function render(section,d,advanced,visitorKind){
+      const current=view;
+      async function readPart(name){
+        const value=await part(name);
+        if(current!==view)throw Error('Expired view');
+        current.parts.set(name,stamp(name,value));
+        return value;
+      }
       // A failed type lookup must not imply that a living person has died.
       const living=visitorKind==='living',remembrance=visitorKind==='remembrance'||visitorKind===null;
-      const design=advanced.design||{}, metadata=new Map((advanced.media||[]).map(x=>[x.id,x]));
+      const design=advanced.design, metadata=new Map((advanced.media||[]).map(x=>[x.id,x]));
       const validPhoto=id=>uuid.test(id||'')&&d.photos.some(p=>p&&p.id===id);
       document.title = d.name + ' | Beyond the Dates';
       section.replaceChildren();
@@ -294,7 +431,7 @@
         if(!r.ok)throw Error('Unable to complete this request right now. Please try again later.');return r.json();
       }
       async function visitorTributes(){
-        const data=await tributeRpc('visitor_tributes',{p_device:device});if(!data)return;
+        const data=await readPart('tributes');if(!data)return;
         function inputField(form,label,tag,max,required=false){
           const l=make('label',label,form);const x=make(tag,null,l);x.maxLength=max;x.required=required;if(tag==='textarea')x.rows=5;else x.type='text';return x;
         }
@@ -534,8 +671,8 @@
       }
       async function visitorFamily(){
         // A slow or unavailable connections service must not delay existing family cards.
-        const connections=tributeRpc('visitor_connections',{p_device:device}).catch(()=>[]);
-        const shared=await tributeRpc('visitor_family',{p_device:device});
+        const connections=readPart('connections').catch(()=>[]);
+        const shared=await readPart('family');
         if(!Array.isArray(shared))return;
         const family=shared.filter(person=>typeof person?.name==='string'&&person.name.trim());
         function openTree(){
@@ -700,8 +837,7 @@
         }
         if(oak)oak.refreshLinks();
       }
-      const extraEndpoint='https://cdsheejmzxkegauaolib.supabase.co/functions/v1/pilot-memorial-extras?device='+encodeURIComponent(device);
-      track(fetch(extraEndpoint,{cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer'}).then(r=>{if(!r.ok)throw Error('Unavailable');return r.json();}).then(extra=>{
+      track(readPart('extras').then(extra=>{
         for(const [kind,id,tag] of [['video','btd-videos','video'],['audio','btd-voice','audio']]){
           const items=(Array.isArray(extra.media)?extra.media:[]).filter(m=>m&&m.kind===kind&&uuid.test(m.id));
           if(!items.length)continue;
@@ -743,7 +879,7 @@
       
       const foot=make('p','Every life is more than the dates.',section);foot.style.cssText='margin:24px 0 0;font-style:italic;';
       for(const p of document.querySelectorAll('footer p'))if(p.textContent.includes('Sample family stories are fictional'))p.hidden=true;
-    }).catch(()=>{section.replaceChildren();make('h1','Memorial unavailable',section);make('p','Please try again or contact Beyond the Dates.',section);});
+    }
   }
   observer.observe(main,{subtree:true,childList:true});check();
 })();

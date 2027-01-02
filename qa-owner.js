@@ -176,7 +176,7 @@ async function showMemorial(id){const mark=epoch;const life=await rpc('preservat
   try{const mode=await getOnboardingKind(id);if(mode)onboardingKinds.set(id,mode);}catch{}
   if(!valid(mark))return;
  }
- clear();addAccount();const nav=panel(d.full_name,(isLiving(id)?'Private Living Legacy':'Private memorial')+' · Signature gift · Physical keepsake pending until delivered');nav.append((()=>{const info=el('p',null,{class:'muted'});info.append(el('span','Storage '+btdCapLabel(d.storage_used)+' of '+btdCapLabel(d.storage_limit),{'data-btd-cap-label':''}),' · Preservation through '+preservationDate(d.preservation_until));return info;})(),button('Your memorials',()=>run(boot),'secondary'));
+ clear();addAccount();const nav=panel(d.full_name,life.can_edit?'Checking visitor access…':'Visitor access unconfirmed · Signature gift');nav.append((()=>{const info=el('p',null,{class:'muted'});info.append(el('span','Storage '+btdCapLabel(d.storage_used)+' of '+btdCapLabel(d.storage_limit),{'data-btd-cap-label':''}),' · Preservation through '+preservationDate(d.preservation_until));return info;})(),button('Your memorials',()=>run(boot),'secondary'));
  showPreservation(life);if(!life.can_edit){renderRecoveryMemorial(d,mark);return;}
  const story=panel('Life story');const sf=formFor(story,'Save life story',async mark=>{await rpc('save_story',{p_memorial:id,p_name:name.value.trim(),p_birth:birth.value||null,p_death:death.value||null,p_biography:bio.value});if(valid(mark)){await showMemorial(id);say('Life story saved.');}});
  const name=field(sf.form,'Full name','text',{required:true,maxlength:200});name.value=d.full_name;const birth=field(sf.form,'Birth date','date');birth.value=d.birth_date||'';const death=field(sf.form,'Date of passing','date');death.value=d.death_date||'';if(isLiving(id))death.parentElement.remove();const bio=field(sf.form,'Biography','textarea',{rows:7,maxlength:50000});bio.value=d.biography||'';sf.submit();
@@ -214,7 +214,7 @@ async function showMemorial(id){const mark=epoch;const life=await rpc('preservat
  renderMediaFiles(media,d,mark);
  selectorMedia.set(media,{files:d.media||[],details:[],name:d.full_name,hasDates:!!(d.birth_date||(!isLiving(id)&&d.death_date)),
   hasStory:!!d.biography?.trim(),milestones:entries.filter(e=>e.kind==='timeline').length});
- const privatePanel=panel('Privacy & backups','Your memorial content is private unless selected for publication. New uploads require a private recovery copy before being marked saved. Recovery copies are in the same service, not independent disaster backups. Keep original media independently. Sharing, publication and full backup export are not available in this private pilot.');const a=el('a','Contact support',{href:'mailto:support@beyondthedates.life'});privatePanel.append(a);
+ const privatePanel=panel('Privacy & backups','Checking visitor access…');const a=el('a','Contact support',{href:'mailto:support@beyondthedates.life'});privatePanel.append(a);
 }
 // A push contains no customer or memorial identifier. Only use verified owner
 // choices, keep the request through sign-in, and never auto-open a shared gift.
@@ -303,47 +303,103 @@ async function boot(){
 client?.auth.onAuthStateChange((event)=>{if(event==='PASSWORD_RECOVERY'){recovery=true;setTimeout(boot,0);}else if(event==='SIGNED_OUT'){notificationPending=false;alertGifts=null;setTimeout(boot,0);}});
 boot();
 
-/* Keep gift editing private while giving the verified owner control of an approved visitor snapshot. */
+// Use one visitor status for the entire dashboard. A new dashboard always gets a fresh read.
+const publicationViews=new WeakMap();
+const accessUnknown='We couldn’t confirm visitor access. Your memorial may still be public. Refresh to check again or contact support.';
+async function readPublication(id){
+ try{
+  const {data,error}=await client.rpc('btd_pilot_my_publication',{p_memorial_id:id});
+  if(!error&&typeof data?.published==='boolean')return data;
+ }catch{}
+ return null;
+}
+function makePrivateButton(view){
+ return button('Make memorial private',()=>run(async mark=>{
+  if(!confirm('Make the visitor memorial private? Your saved memories remain in your account.'))return;
+  await changePublication(view,mark);
+ }),'secondary');
+}
+async function changePublication(view,mark,selection){
+ const {id,privacy,pub,header,note,statusLine}=view;
+ if(!valid(mark)||!privacy.isConnected)return;
+ const publishing=!!selection;
+ const labels=[header,note,statusLine].filter(Boolean).map(node=>[node,node.textContent]);
+ const links=[...root.querySelectorAll('.btd-owner-head a[href*="?device="],[data-section="settings"] a[href*="?device="],[data-section="publish"] a[href*="?device="]')].map(a=>[a,a.href,a.style.display]);
+ for(const [node] of labels)node.textContent='Checking visitor access…';
+ for(const [a] of links){a.removeAttribute('href');a.style.display='none';}
+ let confirmed=false;
+ try{
+  const result=await (publishing?client.rpc('btd_parity_publish_design',selection):client.rpc('btd_pilot_unpublish',{p_memorial_id:id}));
+  confirmed=!result.error&&result.data===true;
+ }catch{}
+ if(!valid(mark)||!privacy.isConnected)return;
+ const warning=publishing?'We couldn’t confirm publication. Review visitor access before sharing the link.':'We couldn’t confirm the change to private. Check visitor access before trying again.';
+ if(!confirmed){
+  // Keep unsaved choices when a failed request leaves visitor access unchanged.
+  const latest=await readPublication(id);
+  if(!valid(mark)||!privacy.isConnected)return;
+  if(latest&&latest.published===pub.published&&latest.device===pub.device){
+   for(const [node,text] of labels)node.textContent=text;
+   for(const [a,href,display] of links){a.href=href;a.style.display=display;}
+   say(warning);return;
+  }
+ }
+ if(confirmed&&publishing)memorialSections.set(id,'home');
+ let latest;
+ try{latest=await showMemorial(id);}catch{}
+ if(!valid(mark))return;
+ if(!latest){
+  // The editor itself may have failed to refresh, leaving the previous view mounted.
+  if(privacy.isConnected)for(const [node] of labels)node.textContent=accessUnknown;
+  say(accessUnknown);return;
+ }
+ if(!confirmed||latest.published!==publishing){say(warning);return;}
+ if(!publishing){say('Memorial is now private.');return;}
+ const shared=new Set(Array.isArray(latest.selected_photo_ids)?latest.selected_photo_ids:[]);
+ if(!Array.isArray(latest.selected_photo_ids)||shared.size!==selection.p_photos.length||selection.p_photos.some(id=>!shared.has(id))||
+    (latest.cover_photo_id||null)!==selection.p_cover||(!selection.p_story&&latest.include_story)||(!selection.p_timeline&&latest.include_timeline)){
+  say('The memorial is public, but we couldn’t verify your selections. Review Publish & Design before sharing the link.');return;
+ }
+ say(isLiving(id)?'Your Living Legacy is now public.':'Your memorial is now public.');
+ dashboardTop(mark);
+}
+
+/* Individual, owner-controlled publication of explicitly selected saved content. */
 const originalPilotShowMemorial=showMemorial;
 showMemorial=async function(id){
  const current=epoch;await originalPilotShowMemorial(id);if(!valid(current))return;
- const privatePanel=Array.from(root.querySelectorAll('.panel')).find(p=>p.querySelector('h2')?.textContent==='Privacy & backups');
- if(!privatePanel)return;
- const publication=privatePanel.querySelector('p');if(!publication)return;
- publication.textContent='Checking visitor access…';
- try{
-   const {data:pub,error:pubError}=await client.rpc('btd_pilot_my_publication',{p_memorial_id:id});
-   if(!valid(current)||!privatePanel.isConnected)return;
-   if(pubError)throw Error('Publication status unavailable');
-   if(pub?.published&&pub.device){
-     const header=root.querySelector('.panel p');if(header)header.textContent='Public visitor snapshot · Signature gift';
-     publication.textContent='An approved copy of the life story, timeline and selected photos is visible to anyone who opens the keepsake link. Family portraits are shared through Family Tree. A photo can appear there even when it is unchecked in Publish & Design. Edits and new uploads are not automatically published. New uploads require a private recovery copy; recovery copies are not independent backups. Keep original media independently.';
-     const support=privatePanel.querySelector('a');
-     const link=el('a','View memorial',{href:'https://beyondthedates.life/qa-visit.html?device='+encodeURIComponent(pub.device),target:'_blank',rel:'noopener noreferrer'});privatePanel.insertBefore(link,support);
-     privatePanel.insertBefore(button('Make memorial private',()=>run(async mark=>{if(!confirm('Make the visitor memorial private? Your original memorial and files will remain saved.'))return;const {error}=await client.rpc('btd_pilot_unpublish',{p_memorial_id:id});if(error)throw Error('Could not make the memorial private. Please contact support.');if(valid(mark)){await showMemorial(id);say('Memorial is now private.');}}),'secondary'),support);
-   }else publication.textContent='Your memorial content is private unless selected for publication. New uploads require a private recovery copy before being marked saved. Recovery copies are in the same service, not independent disaster backups. Keep original media independently. Contact support to request publication of selected content. Full backup export is not available in this pilot.';
- }catch{if(valid(current)&&privatePanel.isConnected)publication.textContent='Unable to check visitor access. Contact support to confirm privacy status. Keep original media independently.';}
-};
-
-/* Individual, owner-controlled publication of explicitly selected saved content. */
-const previousPilotShowMemorial=showMemorial;
-showMemorial=async function(id){
- const current=epoch;await previousPilotShowMemorial(id);if(!valid(current))return;
  const privacy=Array.from(root.querySelectorAll('.panel')).find(p=>p.querySelector('h2')?.textContent==='Privacy & backups');if(!privacy)return;
+ const header=root.querySelector('.panel p'),note=privacy.querySelector('p');
+ const pub=await readPublication(id);
+ if(!valid(current)||!privacy.isConnected)return;
+ const view={id,privacy,pub,header,note};publicationViews.set(privacy,view);
+ if(!pub){
+  header.textContent='Visitor access unconfirmed';
+  note.textContent=accessUnknown;
+  panel('Public memorial',accessUnknown);
+ }else{
+  header.textContent=pub.published?'Public visitor snapshot · Signature gift':(isLiving(id)?'Private Living Legacy':'Private memorial')+' · Signature gift · Physical keepsake pending until delivered';
+  note.textContent=(pub.published?'Currently public. Anyone with the keepsake link can see your published selections.':'Currently private. Saved sharing choices are retained for your review.')+
+   (pub.eligible?' Review visitor access in Publish & Design.':'')+' Keep original media independently. Recovery copies are not independent backups.';
+  if(pub.published){
+   const support=privacy.querySelector('a');
+   if(pub.device)privacy.insertBefore(el('a','View memorial',{href:'https://beyondthedates.life/qa-visit.html?device='+encodeURIComponent(pub.device),target:'_blank',rel:'noopener noreferrer'}),support);
+   privacy.insertBefore(makePrivateButton(view),support);
+  }
+ }
  try{
-  const [{data:pub,error},{data:extra,error:extraError}]=await Promise.all([client.rpc('btd_pilot_my_publication',{p_memorial_id:id}),client.rpc('btd_parity_owner',{p_mid:id})]);
+  const {data:extra,error:extraError}=await client.rpc('btd_parity_owner',{p_mid:id});
   if(!valid(current)||!privacy.isConnected)return;
   const media=Array.from(root.querySelectorAll('.panel')).find(p=>selectorMedia.has(p));
   const catalog=selectorMedia.get(media)||{files:[]};
   catalog.details=extra?.media_details||[];
   editorGalleries.get(media)?.describe(catalog.details);
-  if(error||!pub?.eligible)return;
+  if(pub?.eligible!==true)return;
   const design=extra?.design||{};
   const choices=panel('Public memorial','Your saved edits stay private until you choose what to publish. Anyone who opens your keepsake link can see the published selection.');
   root.insertBefore(choices,root.children[1]||null);
-  const statusLine=el('p',pub.published?'Currently public':'Currently private',{class:'muted'});choices.append(statusLine);
+  const statusLine=el('p',pub.published?'Currently public':'Currently private',{class:'muted'});choices.append(statusLine);view.statusLine=statusLine;
   if(pub.published&&pub.device)choices.append(el('a','View public memorial',{href:'https://beyondthedates.life/qa-visit.html?device='+encodeURIComponent(pub.device),target:'_blank',rel:'noopener noreferrer'}));
-  const privacyText=privacy.querySelector('p');if(privacyText)privacyText.textContent='Manage visitor access in the Public memorial section above. Your original media and private recovery copies remain private. Recovery copies are not independent backups; keep originals independently.';
   choices.append(el('h3','Choose what visitors will see'));
   const box=(label,selected,parent)=>{const l=el('label',null,{class:'check'});const x=el('input',null,{type:'checkbox'});x.checked=!!selected;l.append(x,el('span',label));parent.append(l);return x;};
   const includeStory=box('Include saved life story',pub.include_story,choices);
@@ -501,22 +557,11 @@ showMemorial=async function(id){
    if(!confirm('Publish these choices for anyone who opens the keepsake link?\n\n'+reviewSelection()+'\n\nSelected milestone details may also appear. Other sharing settings stay the same.'))return;
    const freeze=[...choices.querySelectorAll('input,textarea,select')].filter(node=>!node.disabled);
    freeze.forEach(node=>node.disabled=true);
-   let result;
    try{
-    result=await client.rpc('btd_parity_publish_design',{p_mid:id,p_story:includeStory.checked,p_timeline:includeTimeline.checked,p_photos:photoIds,p_cover:cover.value||null,p_theme:theme.value,p_crop:crop.value,p_background:bg.value||null,p_dates:datesVisible.checked,p_gallery:galleryVisible.checked,p_custom:customCrop.checked,p_x:Number(px.value),p_y:Number(py.value),p_zoom:Number(pz.value),p_tribute:tributeText.value,p_confirm:true});
+    await changePublication(view,mark,{p_mid:id,p_story:includeStory.checked,p_timeline:includeTimeline.checked,p_photos:photoIds,p_cover:cover.value||null,p_theme:theme.value,p_crop:crop.value,p_background:bg.value||null,p_dates:datesVisible.checked,p_gallery:galleryVisible.checked,p_custom:customCrop.checked,p_x:Number(px.value),p_y:Number(py.value),p_zoom:Number(pz.value),p_tribute:tributeText.value,p_confirm:true});
    }finally{freeze.forEach(node=>node.disabled=false);}
-   const {data:published,error}=result;
-   if(!valid(mark)||!choices.isConnected)return;
-   if(error||published!==true)throw Error('Unable to publish. Check your selections or contact support.');
-   memorialSections.set(id,'home');
-   try{await showMemorial(id);}
-   catch{if(valid(mark))say('Your selected content is public. Refresh to reopen your dashboard.');return;}
-   if(valid(mark)){
-    say(isLiving(id)?'Your selected Living Legacy content is now public.':'Your selected memorial content is now public.');
-    dashboardTop(mark);
-   }
   })));
-  if(pub.published)choices.append(button('Make memorial private',()=>run(async mark=>{if(!confirm('Make the visitor memorial private? Your saved memories remain in your account.'))return;const {error}=await client.rpc('btd_pilot_unpublish',{p_memorial_id:id});if(error)throw Error('Unable to make private. Contact support.');if(valid(mark)){await showMemorial(id);say('Memorial is now private.');}}),'secondary'));
+  if(pub.published)choices.append(makePrivateButton(view));
  }catch{if(valid(current)&&privacy.isConnected)say('Could not load public memorial controls. Your saved memories are unchanged.');}
 };
 
@@ -644,7 +689,7 @@ showMemorial=async function(id){
  const pushPanel=el('section',null,{class:'panel'});
  pushPanel.append(el('h2','Phone notifications'),el('p','Checking optional phone notification availability…'),el('p','Preservation reminders can be reviewed from Your memorials.',{class:'muted'}));
  const mediaPublication=el('section',null,{class:'panel'});
- mediaPublication.append(el('h2','Publish Videos & Voice Recordings'),el('p','Choose exactly which recordings visitors may play. Your other files remain private.'));
+ mediaPublication.append(el('h2','Publish Videos & Voice Recordings'),el('p','Choose which videos and voice recordings visitors may play on the public memorial.'));
  const resting=living?null:el('section',null,{class:'panel'});
  resting?.append(el('h2','Final Resting Place'),el('p','Save a resting place privately or choose what visitors can see.'));
  const access=el('section',null,{class:'panel'});
@@ -727,12 +772,14 @@ showMemorial=async function(id){
   navButton:btns.find(([key])=>key==='notifications')[1],initial:activity});
  jump(privacy,'Manage notifications','notifications');
  loadPilotPushControls(id,pushPanel,current);
- loadPilotExtraControls(id,mediaPublication,resting,current,selectorMedia.get(media));
+ const pub=publicationViews.get(privacy)?.pub,extras=readOwnerExtras(id);
+ loadPilotExtraControls(id,mediaPublication,resting,current,selectorMedia.get(media),extras);
  loadFamilyAccess(id,access,current);
- loadParityEnhancements(id,sections,overview,current,activity,select);
+ loadParityEnhancements(id,sections,overview,current,activity,select,pub,extras);
  jump(family,'Invite family to help manage the memorial','access');
  select(selected,false);
  quickStartLaunch(overview,id,current,select,editorGalleries.get(media));
+ return pub;
 };
 
 // Use the same heading on the signed-in list without changing the account or activation workflow.
@@ -784,11 +831,18 @@ async function loadPilotPushControls(id,p,current){
 }
 
 /* Explicitly opt-in video/voice public selections and resting place visibility. */
-async function loadPilotExtraControls(id,mediaPanel,restingPanel,current,catalog={files:[]}){
+async function readOwnerExtras(id){
  try{
   const {data,error}=await client.rpc('btd_pilot_owner_extras',{p_memorial_id:id});
+  if(!error&&Array.isArray(data?.available)&&Array.isArray(data.media_ids))return data;
+ }catch{}
+ return null;
+}
+async function loadPilotExtraControls(id,mediaPanel,restingPanel,current,catalog={files:[]},extras){
+ try{
+  const data=await extras;
   if(!valid(current)||!mediaPanel.isConnected||(restingPanel&&!restingPanel.isConnected))return;
-  if(error||!data){mediaPanel.append(el('p','Public recording selections are not yet available for this memorial. Your uploads are private.'));restingPanel?.append(el('p','Resting place settings are not yet available for this memorial.'));return;}
+  if(!data)throw Error('Recording settings unavailable');
   const selected=new Set(data.media_ids||[]),inputs=[];
   const recordingTitle=selectorTitles(catalog.files,data.available||[],catalog.details);
   for(const [kind,title] of [['video','Videos'],['audio','Voice Recordings']]){
@@ -831,7 +885,7 @@ async function loadPilotExtraControls(id,mediaPanel,restingPanel,current,catalog
    if(r.error||r.data!==true)throw Error('Could not save the resting place. Please retry.');
    if(valid(mark)){await showMemorial(id);say((share?'Resting place saved for public display.':'Resting place saved privately.')+(resetMap?' '+notice:''));}
   })));
- }catch{if(valid(current)){mediaPanel.append(el('p','Could not load recording publication settings. Your recordings remain unchanged.'));restingPanel?.append(el('p','Could not load resting place settings. Please refresh.'));}}
+ }catch{if(valid(current)){mediaPanel.append(el('p','We couldn’t check which recordings are shared. Previously shared videos and voice recordings may still be public. Refresh to check again.'));restingPanel?.append(el('p','Could not load resting place settings. Please refresh.'));}}
 }
 
 /* Verified-email invitations and a separate, least-privilege collaborator workspace. */
@@ -1638,6 +1692,7 @@ function advancedMedia(p,d,id,pub,extras){
  const {form,submit}=formFor(p,'Save title, caption and date',async mark=>{await parityCall('save_media',{p_mid:id,p_media:pick.value,p_title:title.value,p_caption:caption.value,p_date:date.value||null});if(valid(mark)){await showMemorial(id);say('Media details saved privately. Select captions to publish them.');}});
  const title=parityField(form,'Display title','text','',{maxlength:200}),caption=parityField(form,'Caption / memory description','textarea','',{rows:4,maxlength:2000}),date=parityField(form,'Memory date','date');
  function sync(){const m=(d.media_details||[]).find(m=>m.media_id===pick.value)||{};title.value=m.title||'';caption.value=m.caption||'';date.value=m.memory_date||'';}pick.addEventListener('change',sync);sync();submit();
+ if(!pub||!extras){p.append(el('p','Refresh to check sharing choices before publishing captions.'));return;}
  p.append(el('h3','Publish selected captions'),el('p','Only files already selected for public sharing are eligible. Review each caption for private information before publishing.'));
  const authorized=new Set([...(pub?.selected_photo_ids||[]),...(extras?.media_ids||[])]), selected=new Set((d.public_meta?.media||[]).map(m=>m.id)),checks=[];
  for(const m of d.media_details||[]){if(!authorized.has(m.media_id))continue;const file=files.find(x=>x.id===m.media_id);checks.push({id:m.media_id,box:parityCheck(p,(file?fileTitle(file):m.title||'Saved memory')+(m.caption?' — '+m.caption.slice(0,100):''),selected.has(m.media_id))});}
@@ -2655,17 +2710,17 @@ function btdPlanPanel(panel,saved,current){
  privateViews.add(()=>clearTimeout(timer));load();
 }
 
-async function loadParityEnhancements(id,sections,overview,current,activity,selectSection){
+async function loadParityEnhancements(id,sections,overview,current,activity,selectSection,pub,extrasPromise){
  try{
- const [d,saved,pubR,extrasR]=await Promise.all([parityCall('owner',{p_mid:id}),rpc('editor',{p_memorial:id}),client.rpc('btd_pilot_my_publication',{p_memorial_id:id}),client.rpc('btd_pilot_owner_extras',{p_memorial_id:id})]);
+ const [d,saved,extras]=await Promise.all([parityCall('owner',{p_mid:id}),rpc('editor',{p_memorial:id}),extrasPromise]);
  if(!valid(current)||!overview.isConnected||!d||!saved||saved.id!==id)return;
- previewPrivateMemorial(overview,d,saved,current,pubR.data||{},extrasR.data||{},activity||{});
+ previewPrivateMemorial(overview,d,saved,current,pub||{},extras||{},activity||{});
  if(d.editable){
  const selectors={...d,selectorOrder:saved.media};
  const familySection=sections.get('family');
  if(saved.full_name!==QA_DRAFT_NAME)linkedFamilyMemorials(id,familySection,overview,d.entries||[],current,selectSection);
  const detailsPanel=parityPanel(familySection,'Family member details','Choose a person to add a portrait or edit their details.');
- const gallery=savedEntryDetails(detailsPanel,selectors,id,'family',pubR.data);
+ const gallery=savedEntryDetails(detailsPanel,selectors,id,'family',pub);
  const connections=parityPanel(familySection,'Connected Family Tree','Start with one known relationship to '+(saved.full_name||'the person this keepsake honors')+'. Connect each generation using Parent of or Child of. Choose later for people whose relationship you want help with.');
  advancedFamilyLinks(connections,d,id,current,saved.full_name,gallery,saved);
  const help=familySection.querySelector('.btd-help-note');
@@ -2677,8 +2732,8 @@ async function loadParityEnhancements(id,sections,overview,current,activity,sele
   help.after(shortcuts);
  }
  savedEntryDetails(parityPanel(sections.get('timeline'),'Advanced timeline details','Add a year-only or approximate milestone and link a photograph.'),selectors,id,'timeline');
- advancedMedia(parityPanel(sections.get('media'),'Photo and recording details','Give your photos, videos and voice recordings meaningful titles and dates.'),selectors,id,pubR.data,extrasR.data);
- if(sections.has('resting'))advancedResting(parityPanel(sections.get('resting'),'Cemetery address and map','These details have their own sharing setting. After you hide or rename the cemetery, review them before sharing again.'),d,id,extrasR.data);
+ advancedMedia(parityPanel(sections.get('media'),'Photo and recording details','Give your photos, videos and voice recordings meaningful titles and dates.'),selectors,id,pub,extras);
+ if(extras&&sections.has('resting'))advancedResting(parityPanel(sections.get('resting'),'Cemetery address and map','These details have their own sharing setting. After you hide or rename the cemetery, review them before sharing again.'),d,id,extras);
  }
  const install=parityPanel(sections.get('settings'),'Add to Home Screen','Open your dashboard directly from your phone. On Android, use Chrome’s menu and choose Add to Home screen or Install. On iPhone, open in Safari, tap Share, then Add to Home Screen.');
  install.append(button('Install dashboard',async()=>{if(!btdInstallPrompt){say('Use the browser menu to add your dashboard to the Home Screen.');return;}const prompt=btdInstallPrompt;btdInstallPrompt=null;await prompt.prompt();},'secondary'));
